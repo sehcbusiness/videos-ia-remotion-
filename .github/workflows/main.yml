@@ -1,0 +1,43 @@
+name: Renderizar Reel
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias de Python
+        run: pip install -U edge-tts
+
+      - name: Instalar Remotion y dependencias
+        run: |
+          if [ ! -f package.json ]; then npm init -y; fi
+          npm install react react-dom remotion @remotion/cli @remotion/google-fonts
+
+      - name: Generar voz y tiempos
+        run: python generar_voz.py
+
+      - name: Renderizar video
+        run: npx remotion render src/index.tsx Video out/reel.mp4
+
+      - name: Subir video final
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-video
+          path: out/reel.mp4
