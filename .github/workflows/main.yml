@@ -22,22 +22,22 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Instalar dependencias de Python
-        run: pip install -U edge-tts
+      - name: Instalar dependencias de Python (Voz AI Studio)
+        run: pip install google-genai
 
-      - name: Instalar Remotion y dependencias
-        run: |
-          if [ ! -f package.json ]; then npm init -y; fi
-          npm install react react-dom remotion @remotion/cli @remotion/google-fonts
-
-      - name: Generar voz y tiempos
+      - name: Generar audio con Google AI Studio
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python generar_voz.py
 
-      - name: Renderizar video
-        run: npx remotion render src/index.tsx Video out/reel.mp4
+      - name: Instalar Remotion y renderizar
+        run: |
+          npm init -y
+          npm install remotion @remotion/cli react react-dom
+          npx remotion render src/index.tsx ReelVideo out/reel-video.mp4
 
       - name: Subir video final
         uses: actions/upload-artifact@v4
         with:
           name: reel-video
-          path: out/reel.mp4
+          path: out/reel-video.mp4
