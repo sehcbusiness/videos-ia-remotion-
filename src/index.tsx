@@ -405,7 +405,7 @@ const calculateMetadata: CalculateMetadataFunction<Props> = async ({props}) => {
 
 const Root: React.FC = () => (
   <Composition
-    id="Video"
+    id="ReelVideo"
     component={Video}
     width={1080}
     height={1920}
