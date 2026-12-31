@@ -19,11 +19,15 @@ const FONT = "Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif";
 const C = {
   bg: '#0B1030',
   bg2: '#2A1458',
+  cream: '#FFF6EA',
+  creamCard: '#FFFFFF',
+  inkDark: '#14131A',
   card: '#171F4D',
   line: '#3C478A',
   text: '#F7F8FF',
   muted: '#AEB6E8',
   accent: '#FFD23F',
+  orange: '#FF6B2B',
   mint: '#3EF0B0',
   red: '#FF5C7A',
 };
@@ -35,7 +39,6 @@ type Props = {data: Data | null};
 
 const CLAMP = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
 
-// Entrada con resorte; "delay" en frames.
 const usePop = (delay = 0) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
@@ -53,7 +56,7 @@ const Pop: React.FC<{delay?: number; children: React.ReactNode; style?: React.CS
       style={{
         ...style,
         opacity: interpolate(p, [0, 0.6], [0, 1], CLAMP),
-        transform: `translateY(${(1 - p) * 70}px) scale(${0.85 + p * 0.15})`,
+        transform: `translateY(${(1 - p) * 70}px) scale(${0.86 + p * 0.14})`,
       }}
     >
       {children}
@@ -61,19 +64,30 @@ const Pop: React.FC<{delay?: number; children: React.ReactNode; style?: React.CS
   );
 };
 
-const Background: React.FC = () => {
+const Background: React.FC<{variant?: 'dark' | 'warm'}> = ({variant = 'dark'}) => {
   const frame = useCurrentFrame();
+  const bgGradient =
+    variant === 'warm'
+      ? `linear-gradient(165deg, ${C.cream} 0%, #FFE4C4 100%)`
+      : `linear-gradient(165deg, ${C.bg} 20%, ${C.bg2} 100%)`;
+
   return (
-    <AbsoluteFill style={{background: `linear-gradient(165deg, ${C.bg} 20%, ${C.bg2} 100%)`}}>
+    <AbsoluteFill style={{background: bgGradient}}>
       <svg width="1080" height="1920" viewBox="0 0 1080 1920">
         <defs>
           <pattern id="grid" width="72" height="72" patternUnits="userSpaceOnUse">
-            <path d="M72 0H0V72" fill="none" stroke="#fff" strokeOpacity="0.045" strokeWidth="2" />
+            <path
+              d="M72 0H0V72"
+              fill="none"
+              stroke={variant === 'warm' ? '#14131A' : '#FFFFFF'}
+              strokeOpacity={variant === 'warm' ? '0.04' : '0.045'}
+              strokeWidth="2"
+            />
           </pattern>
         </defs>
         <rect width="1080" height="1920" fill="url(#grid)" />
-        {new Array(45).fill(0).map((_, i) => {
-          const speed = 0.4 + random(`s${i}`) * 1.2;
+        {new Array(40).fill(0).map((_, i) => {
+          const speed = 0.4 + random(`s${i}`) * 1.1;
           const y = (((random(`y${i}`) * 1920 - frame * speed) % 1920) + 1920) % 1920;
           return (
             <circle
@@ -81,8 +95,8 @@ const Background: React.FC = () => {
               cx={random(`x${i}`) * 1080 + Math.sin(frame / 40 + i) * 18}
               cy={y}
               r={2 + random(`r${i}`) * 4}
-              fill={i % 5 === 0 ? C.accent : C.muted}
-              opacity={0.15 + random(`o${i}`) * 0.3}
+              fill={variant === 'warm' ? C.orange : i % 5 === 0 ? C.accent : C.muted}
+              opacity={variant === 'warm' ? 0.12 : 0.15 + random(`o${i}`) * 0.28}
             />
           );
         })}
@@ -91,8 +105,10 @@ const Background: React.FC = () => {
   );
 };
 
-const Title: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <Pop style={{fontSize: 68, fontWeight: 800, textAlign: 'center', lineHeight: 1.15}}>{children}</Pop>
+const Title: React.FC<{children: React.ReactNode; color?: string}> = ({children, color = C.text}) => (
+  <Pop style={{fontSize: 66, fontWeight: 800, textAlign: 'center', lineHeight: 1.15, color}}>
+    {children}
+  </Pop>
 );
 
 const card: React.CSSProperties = {
@@ -102,21 +118,30 @@ const card: React.CSSProperties = {
   boxSizing: 'border-box',
 };
 
+const warmCard: React.CSSProperties = {
+  background: C.creamCard,
+  border: '3px solid rgba(20, 19, 26, 0.12)',
+  borderRadius: 36,
+  boxShadow: '0 18px 40px rgba(20, 19, 26, 0.08)',
+  boxSizing: 'border-box',
+  color: C.inkDark,
+};
+
 const Stage: React.FC<{children: React.ReactNode}> = ({children}) => {
   const frame = useCurrentFrame();
   return (
     <div
       style={{
         position: 'absolute',
-        top: 180,
+        top: 165,
         left: 90,
         width: 900,
-        height: 1010,
+        height: 1030,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 40,
+        gap: 36,
         opacity: interpolate(frame, [0, 8], [0, 1], CLAMP),
       }}
     >
@@ -125,30 +150,58 @@ const Stage: React.FC<{children: React.ReactNode}> = ({children}) => {
   );
 };
 
+const PagoMovilIcon: React.FC = () => (
+  <svg width="84" height="84" viewBox="0 0 84 84">
+    <rect x="6" y="6" width="72" height="72" rx="22" fill="#1E6BFF" />
+    <rect x="26" y="18" width="32" height="48" rx="6" fill="none" stroke="#FFFFFF" strokeWidth="4.5" />
+    <circle cx="42" cy="57" r="3" fill="#FFFFFF" />
+    <path d="M33 31H51M33 40H46" stroke="#FFD23F" strokeWidth="4.5" strokeLinecap="round" />
+  </svg>
+);
+
+const BinanceIcon: React.FC = () => (
+  <svg width="84" height="84" viewBox="0 0 84 84">
+    <rect x="6" y="6" width="72" height="72" rx="22" fill="#181A20" />
+    <path d="M42 18L53 29L42 40L31 29L42 18Z" fill="#F3BA2F" />
+    <path d="M42 44L53 55L42 66L31 55L42 44Z" fill="#F3BA2F" />
+    <path d="M20 36L27 43L20 50L13 43L20 36Z" fill="#F3BA2F" />
+    <path d="M64 36L71 43L64 50L57 43L64 36Z" fill="#F3BA2F" />
+  </svg>
+);
+
 type SceneProps = {length: number};
 
 const Hook: React.FC<SceneProps> = ({length}) => {
   const frame = useCurrentFrame();
-  const strike = interpolate(frame, [length * 0.6, length * 0.75], [0, 1], CLAMP);
+  const strike = interpolate(frame, [length * 0.55, length * 0.72], [0, 1], CLAMP);
   return (
     <Stage>
-      <Title>Videos virales desde tu teléfono</Title>
+      <Background variant="dark" />
+      <Title>Miles de dólares con IA</Title>
       <Pop delay={6}>
-        <svg width="380" height="620" viewBox="0 0 380 620">
+        <svg width="360" height="560" viewBox="0 0 380 620">
           <rect x="8" y="8" width="364" height="604" rx="56" fill={C.card} stroke={C.text} strokeWidth="10" />
           <rect x="135" y="30" width="110" height="24" rx="12" fill={C.text} />
-          <circle cx="190" cy="250" r={82 + Math.sin(frame / 8) * 6} fill={C.accent} />
-          <path d="M165 205L235 250L165 295Z" fill={C.bg} />
-          <text x="190" y="460" textAnchor="middle" fill={C.text} fontSize="92" fontWeight="800" fontFamily={FONT}>
+          <circle cx="190" cy="245" r={80 + Math.sin(frame / 8) * 6} fill={C.accent} />
+          <path d="M165 200L235 245L165 290Z" fill={C.bg} />
+          <text x="190" y="455" textAnchor="middle" fill={C.text} fontSize="92" fontWeight="800" fontFamily={FONT}>
             9:16
           </text>
         </svg>
       </Pop>
-      <Pop delay={Math.round(length * 0.45)}>
-        <div style={{...card, position: 'relative', padding: '26px 48px', fontSize: 46, color: C.muted}}>
-          Herramientas caras cada mes
+      <Pop delay={Math.round(length * 0.4)}>
+        <div style={{...card, position: 'relative', padding: '24px 44px', fontSize: 44, color: C.muted}}>
+          Seguir sin arrancar hoy
           <div
-            style={{position: 'absolute', left: 30, top: '50%', height: 12, borderRadius: 6, background: C.red, width: `calc((100% - 60px) * ${strike})`}}
+            style={{
+              position: 'absolute',
+              left: 28,
+              top: '50%',
+              height: 11,
+              borderRadius: 6,
+              background: C.red,
+              width: `calc((100% - 56px) * ${strike})`,
+            }}
           />
         </div>
       </Pop>
@@ -158,24 +211,33 @@ const Hook: React.FC<SceneProps> = ({length}) => {
 
 const Tools: React.FC<SceneProps> = ({length}) => {
   const steps = [
-    {name: 'Gemini', detail: 'Idea y guion', at: 0.03, color: C.mint},
-    {name: 'Claude o Antigravity', detail: 'Código de Remotion', at: 0.38, color: C.accent},
-    {name: 'Voz y subtítulos', detail: 'Sincronizados', at: 0.75, color: C.red},
+    {name: '100% explicativa', detail: 'Videos con IA y animaciones', at: 0.04, badge: 'GUÍA', color: C.orange},
+    {name: 'Todo desde tu celular', detail: 'Herramientas gratuitas', at: 0.36, badge: 'GRATIS', color: '#16A34A'},
+    {name: 'Único gasto: la guía', detail: 'Sin suscripciones ocultas', at: 0.68, badge: 'CLARO', color: '#1E6BFF'},
   ];
   return (
     <Stage>
-      <Title>Tu fábrica de videos</Title>
-      {steps.map((s, i) => (
+      <Background variant="warm" />
+      <Title color={C.inkDark}>Crea desde tu celular</Title>
+      {steps.map((s) => (
         <Pop key={s.name} delay={Math.round(length * s.at)}>
-          <div style={{...card, width: 900, height: 220, padding: '0 44px', display: 'flex', alignItems: 'center', gap: 40}}>
+          <div style={{...warmCard, width: 900, height: 215, padding: '0 40px', display: 'flex', alignItems: 'center', gap: 32}}>
             <div
-              style={{width: 120, height: 120, borderRadius: 60, background: s.color, color: C.bg, fontSize: 68, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0}}
+              style={{
+                padding: '14px 22px',
+                borderRadius: 24,
+                background: s.color,
+                color: '#FFFFFF',
+                fontSize: 30,
+                fontWeight: 800,
+                flexShrink: 0,
+              }}
             >
-              {i + 1}
+              {s.badge}
             </div>
             <div>
-              <div style={{fontSize: 56, fontWeight: 800}}>{s.name}</div>
-              <div style={{fontSize: 42, color: C.muted, marginTop: 12}}>{s.detail}</div>
+              <div style={{fontSize: 52, fontWeight: 800, color: C.inkDark}}>{s.name}</div>
+              <div style={{fontSize: 38, color: '#4B4856', marginTop: 8}}>{s.detail}</div>
             </div>
           </div>
         </Pop>
@@ -184,59 +246,34 @@ const Tools: React.FC<SceneProps> = ({length}) => {
   );
 };
 
-const Cloud: React.FC<SceneProps> = ({length}) => {
-  const frame = useCurrentFrame();
-  const progress = interpolate(frame, [length * 0.25, length * 0.8], [0, 1], CLAMP);
-  return (
-    <Stage>
-      <Title>Render en la nube</Title>
-      <Pop delay={5}>
-        <svg width="620" height="400" viewBox="0 0 620 400">
-          <path
-            d="M150 340C70 340 30 285 30 232C30 175 75 135 135 138C150 70 215 30 290 30C375 30 440 85 450 155C530 148 590 190 590 255C590 305 550 340 490 340Z"
-            fill={C.card}
-            stroke={C.text}
-            strokeWidth="10"
-          />
-          <g transform={`translate(310 220) rotate(${frame * 3})`}>
-            <circle r="52" fill="none" stroke={C.accent} strokeWidth="26" />
-            {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-              <rect key={a} x="-13" y="-90" width="26" height="32" rx="6" fill={C.accent} transform={`rotate(${a})`} />
-            ))}
-          </g>
-        </svg>
-      </Pop>
-      <Pop delay={Math.round(length * 0.2)}>
-        <div style={{...card, width: 900, padding: 46}}>
-          <div style={{display: 'flex', justifyContent: 'space-between', fontSize: 46, fontWeight: 800}}>
-            <span>GitHub Actions</span>
-            <span style={{color: C.mint}}>{Math.round(progress * 100)}%</span>
-          </div>
-          <div style={{height: 34, borderRadius: 17, background: C.bg, marginTop: 30, overflow: 'hidden'}}>
-            <div style={{height: '100%', width: `${progress * 100}%`, background: C.mint}} />
-          </div>
-          <div style={{fontSize: 42, color: C.muted, marginTop: 30}}>out/reel.mp4 en 1080x1920</div>
-        </div>
-      </Pop>
-    </Stage>
-  );
-};
-
 const Offer: React.FC<SceneProps> = ({length}) => (
   <Stage>
-    <Title>Guía paso a paso con capturas reales</Title>
-    <Pop delay={Math.round(length * 0.35)}>
-      <div style={{...card, width: 900, padding: '56px 40px', textAlign: 'center', borderColor: C.accent}}>
-        <div style={{fontSize: 140, fontWeight: 800, color: C.accent}}>3.000 Bs</div>
-        <div style={{fontSize: 48, color: C.muted, margin: '14px 0'}}>o</div>
-        <div style={{fontSize: 100, fontWeight: 800}}>3 USDT</div>
-        <div style={{fontSize: 46, color: C.muted, marginTop: 20}}>por Binance</div>
+    <Background variant="dark" />
+    <Title>Si estás en Venezuela</Title>
+    <Pop delay={Math.round(length * 0.15)}>
+      <div style={{...card, width: 900, padding: '34px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderColor: C.accent}}>
+        <div style={{display: 'flex', alignItems: 'center', gap: 28}}>
+          <PagoMovilIcon />
+          <div>
+            <div style={{fontSize: 36, color: C.muted}}>Pago Móvil</div>
+            <div style={{fontSize: 68, fontWeight: 800, color: C.accent}}>3.000 Bs</div>
+          </div>
+        </div>
       </div>
     </Pop>
-    <Pop delay={Math.round(length * 0.75)}>
-      <div style={{background: C.red, color: C.bg, borderRadius: 60, padding: '28px 60px', fontSize: 52, fontWeight: 800}}>
-        Disponible solo por 7 días
+    <Pop delay={Math.round(length * 0.45)}>
+      <div style={{...card, width: 900, padding: '34px 40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderColor: C.mint}}>
+        <div style={{display: 'flex', alignItems: 'center', gap: 28}}>
+          <BinanceIcon />
+          <div>
+            <div style={{fontSize: 36, color: C.muted}}>Binance</div>
+            <div style={{fontSize: 68, fontWeight: 800, color: C.mint}}>3 USDT</div>
+          </div>
+        </div>
       </div>
+    </Pop>
+    <Pop delay={Math.round(length * 0.7)}>
+      <div style={{fontSize: 40, color: C.muted, textAlign: 'center'}}>Elige la opción que prefieras</div>
     </Pop>
   </Stage>
 );
@@ -246,44 +283,46 @@ const CallToAction: React.FC<SceneProps> = ({length}) => {
   const pulse = 1 + Math.sin(frame / 5) * 0.03;
   return (
     <Stage>
-      <Title>Arma tu propio sistema</Title>
-      <Pop delay={8}>
-        <svg width="360" height="360" viewBox="0 0 360 360">
-          <circle cx="180" cy="180" r="166" fill={C.card} stroke={C.mint} strokeWidth="12" />
-          <path
-            d="M95 185L155 245L270 125"
-            fill="none"
-            stroke={C.mint}
-            strokeWidth="34"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeDasharray="260"
-            strokeDashoffset={interpolate(frame, [15, 45], [260, 0], CLAMP)}
-          />
-        </svg>
+      <Background variant="warm" />
+      <Title color={C.inkDark}>Arranca hoy mismo</Title>
+      <Pop delay={Math.round(length * 0.15)}>
+        <div
+          style={{
+            ...warmCard,
+            width: 900,
+            padding: '44px 40px',
+            textAlign: 'center',
+            borderColor: C.orange,
+          }}
+        >
+          <div style={{fontSize: 42, color: '#4B4856', marginBottom: 24}}>Comenta la palabra</div>
+          <div
+            style={{
+              transform: `scale(${pulse})`,
+              display: 'inline-block',
+              background: C.orange,
+              color: '#FFFFFF',
+              borderRadius: 32,
+              padding: '24px 68px',
+              fontSize: 78,
+              fontWeight: 900,
+              letterSpacing: 3,
+            }}
+          >
+            GUÍA
+          </div>
+        </div>
       </Pop>
       <Pop delay={Math.round(length * 0.5)}>
-        <div style={{transform: `scale(${pulse})`, background: C.accent, color: C.bg, borderRadius: 40, padding: '38px 80px', fontSize: 72, fontWeight: 800}}>
-          Escríbeme ahora
+        <div style={{fontSize: 44, fontWeight: 700, color: C.inkDark, textAlign: 'center'}}>
+          O revisa el enlace de mi perfil
         </div>
-      </Pop>
-      <Pop delay={Math.round(length * 0.65)}>
-        <div style={{display: 'flex', gap: 18}}>
-          {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-            <div key={d} style={{...card, width: 100, height: 110, borderRadius: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 52, fontWeight: 800}}>
-              {d}
-            </div>
-          ))}
-        </div>
-      </Pop>
-      <Pop delay={Math.round(length * 0.75)} style={{fontSize: 44, color: C.muted}}>
-        Antes de que cierren los 7 días
       </Pop>
     </Stage>
   );
 };
 
-const SCENES: React.FC<SceneProps>[] = [Hook, Tools, Cloud, Offer, CallToAction];
+const SCENES: React.FC<SceneProps>[] = [Hook, Tools, Offer, CallToAction];
 
 const Captions: React.FC<{pages: Page[]}> = ({pages}) => {
   const frame = useCurrentFrame();
@@ -333,9 +372,9 @@ const Video: React.FC<Props> = ({data}) => {
   }
   return (
     <AbsoluteFill style={{fontFamily: FONT, color: C.text}}>
-      <Background />
+      <Background variant="dark" />
       {data.scenes.map((scene, i) => {
-        const Scene = SCENES[i];
+        const Scene = SCENES[i % SCENES.length];
         const from = Math.round(scene.start * fps);
         const next = data.scenes[i + 1];
         const length = Math.max(1, (next ? Math.round(next.start * fps) : durationInFrames) - from);
@@ -346,7 +385,7 @@ const Video: React.FC<Props> = ({data}) => {
         );
       })}
       <Captions pages={data.pages} />
-      <Audio src={staticFile('voz.mp3')} />
+      <Audio src={staticFile('voz.wav')} />
     </AbsoluteFill>
   );
 };
