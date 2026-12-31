@@ -1,3 +1,4 @@
+import base64
 import os
 from google import genai
 from google.genai import types
@@ -7,25 +8,32 @@ Pega aquí el texto o narración que quieres que lea la voz.
 """
 
 NOMBRE_VOZ = "Achernar"
-ESTILO_VOZ = "narrador humano natural, cercano y con buen ritmo, enfatizando las ideas clave"
+ESTILO_VOZ = "Lee con tono humano, natural, cercano y dinámico, enfatizando las ideas clave"
 SALIDA_WAV = "public/voz.wav"
 
 
+def obtener_bytes_audio(raw_data):
+    if isinstance(raw_data, bytes):
+        try:
+            decoded = base64.b64decode(raw_data, validate=True)
+            if decoded.startswith(b"RIFF") or len(decoded) > 0:
+                return decoded
+        except Exception:
+            pass
+        return raw_data
+    if isinstance(raw_data, str):
+        return base64.b64decode(raw_data)
+    return bytes(raw_data)
+
+
 def main():
-    client = genai.Client(http_options={"api_version": "v1beta"})
-    contenido = types.Content(
-        parts=[
-            types.Part.from_text(text=GUION.strip()),
-            types.Part(
-                speech_metadata=types.SpeechMetadata(
-                    style=ESTILO_VOZ,
-                )
-            ),
-        ]
-    )
+    texto_limpio = GUION.strip()
+    prompt_final = f"{ESTILO_VOZ}: {texto_limpio}"
+
+    client = genai.Client()
     response = client.models.generate_content(
         model="gemini-3.8-flash-tts",
-        contents=contenido,
+        contents=prompt_final,
         config=types.GenerateContentConfig(
             response_modalities=["AUDIO"],
             speech_config=types.SpeechConfig(
@@ -37,10 +45,17 @@ def main():
             ),
         ),
     )
-    audio_bytes = response.candidates[0].content.parts[0].inline_data.data
+
+    partes = response.candidates[0].content.parts
+    audio_parte = next((p for p in partes if getattr(p, "inline_data", None)), None)
+    if not audio_parte:
+        raise RuntimeError("La respuesta no incluyó datos de audio inline_data.")
+
+    audio_bytes = obtener_bytes_audio(audio_parte.inline_data.data)
     os.makedirs(os.path.dirname(SALIDA_WAV), exist_ok=True)
     with open(SALIDA_WAV, "wb") as f:
         f.write(audio_bytes)
+
     print(f"Audio generado en {SALIDA_WAV}")
 
 
