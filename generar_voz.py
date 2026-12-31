@@ -4,7 +4,7 @@ from google import genai
 from google.genai import types
 
 GUION = """
-Pega aquí el guion o texto que quieres que lea la voz.
+Pega aquí el texto o narración de tu video.
 """
 
 INSTRUCCION_VOZ = (
@@ -28,7 +28,7 @@ def main():
     client = genai.Client()
     prompt = f"{INSTRUCCION_VOZ}{GUION.strip()}"
     response = client.models.generate_content(
-        model="gemini-2.5-flash-preview-tts",
+        model="gemini-3.8-flash-tts",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_modalities=["AUDIO"],
