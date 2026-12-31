@@ -23,7 +23,7 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: whisper-${{ env.WHISPER_MODEL }}
-      - run: pip install "faster-whisper>=1.1,<2"
+      - run: pip install "faster-whisper>=1.1,<2" "av<13"
       - run: npm install
       - run: python generar_voz.py
       - run: npx remotion render src/index.tsx ReelVideo out/reel.mp4
