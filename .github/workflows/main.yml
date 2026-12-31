@@ -16,7 +16,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-          cache: npm
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -25,7 +24,7 @@ jobs:
           path: ~/.cache/huggingface
           key: whisper-${{ env.WHISPER_MODEL }}
       - run: pip install "faster-whisper>=1.1,<2"
-      - run: npm ci
+      - run: npm install
       - run: python generar_voz.py
       - run: npx remotion render src/index.tsx ReelVideo out/reel.mp4
       - uses: actions/upload-artifact@v6
