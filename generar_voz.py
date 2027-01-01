@@ -1,291 +1,233 @@
-"""Genera public/captions.json a partir de public/voz.wav usando faster-whisper.
 
-El TEXTO de los subtítulos sale de tu guion (ortografía correcta: USDT, Binance...)
-y los TIEMPOS salen de Whisper (pausas reales de tu voz).
 """
+Genera public/captions.json a partir de TU locución (public/voz.wav).
+NO crea ni modifica audio: voz.wav solo se lee.
 
-from __future__ import annotations
-
-import difflib
+Los subtítulos usan el texto exacto de GUION (tildes y puntuación correctas)
+y los tiempos reales que detecta faster-whisper.
+Si regrabas la voz con otro texto, actualiza GUION, ESCENAS y CUES.
+"""
 import json
 import os
 import re
-import shutil
+import sys
 import unicodedata
+from difflib import SequenceMatcher
+from pathlib import Path
 
-from faster_whisper import WhisperModel, decode_audio
+RAIZ = Path(__file__).resolve().parent
+AUDIO = RAIZ / "public" / "voz.wav"
+SALIDA = RAIZ / "public" / "captions.json"
+CARPETA_SFX = RAIZ / "public" / "sfx"
 
-SALIDA_WAV = "public/voz.wav"
-RESPALDO_WAV = "voz_base.wav"
-SALIDA_JSON = "public/captions.json"
+GUION = (
+    "Lo perdió todo. Intentos fallidos, malas decisiones y gastos que nunca volvieron... "
+    "lo dejaron en cero. Frustrado y sin saber qué hacer, pensó en rendirse. "
+    "Hasta que una noche, navegando en su teléfono, encontró una guía diferente. "
+    "No le prometía magia... le enseñaba a crear videos con inteligencia artificial "
+    "completamente gratis e ilimitados. Decidió conseguirla, aplicó el paso a paso desde cero "
+    "y empezó a sacar video tras video sin gastar de más. "
+    "En pocos días ya estaba ganando vistas, recuperando el terreno y levantando su proyecto. "
+    "Si tú tampoco quieres seguir perdiendo tiempo ni dinero, comenta la palabra guía "
+    "o entra al enlace de mi perfil y empieza hoy mismo."
+)
 
-MODELO = os.getenv("WHISPER_MODEL", "small")  # "base" es más rápido, "small" más preciso
-SAMPLE_RATE = 16000
-COINCIDENCIA_MINIMA = 0.45
-
-# Cada escena tiene sus frases cortas. *palabra* = se destaca en color de acento.
-GUION: list[tuple[str, list[str]]] = [
-    (
-        "gancho",
-        [
-            "¿Ves cómo la gente",
-            "está haciendo *miles* *de* *dólares*",
-            "creando videos con",
-            "*inteligencia* *artificial*",
-            "y tú todavía",
-            "sigues sin hacer *ninguno?*",
-        ],
-    ),
-    (
-        "animo",
-        [
-            "*No* *pierdas* *las* *ganas.*",
-            "Porque aquí tienes",
-            "una *guía* cien por ciento",
-            "*explicativa* para crear",
-            "tus videos con",
-            "*inteligencia* *artificial*",
-            "y *animaciones* *gratuitas.*",
-        ],
-    ),
-    (
-        "celular",
-        [
-            "Todo desde tu *celular*",
-            "y con herramientas *gratis,*",
-            "donde lo *único*",
-            "que gastarás dinero",
-            "es en comprar *la* *guía.*",
-        ],
-    ),
-    (
-        "venezuela",
-        [
-            "Y lo mejor,",
-            "si estás en *Venezuela,*",
-            "la guía cuesta solo",
-            "*tres* *mil* *bolívares*",
-            "por *Pago* *Móvil*",
-            "o *tres* *USDT*",
-            "si pagas por *Binance.*",
-        ],
-    ),
-    (
-        "cta",
-        [
-            "Si quieres la guía,",
-            "comenta la palabra *GUÍA*",
-            "o revisa el *enlace*",
-            "de mi *perfil*",
-            "y *arranca* hoy mismo.",
-        ],
-    ),
+# (id de escena, primeras palabras de la escena) — en orden
+ESCENAS = [
+    ("gancho", "Lo perdió todo"),
+    ("caida", "Intentos fallidos"),
+    ("rendirse", "Frustrado y sin"),
+    ("telefono", "Hasta que una"),
+    ("guia", "No le prometía"),
+    ("accion", "Decidió conseguirla"),
+    ("vistas", "En pocos días"),
+    ("cta", "Si tú tampoco"),
 ]
 
-# Momentos en los que aparece cada elemento visual: (escena, palabra, nº de aparición)
-CUES: dict[str, tuple[str, str, int]] = {
-    "dolares": ("gancho", "dólares", 0),
-    "ia": ("gancho", "inteligencia", 0),
-    "tu": ("gancho", "tú", 0),
-    "ninguno": ("gancho", "ninguno", 0),
-    "guia": ("animo", "guía", 0),
-    "explicativa": ("animo", "explicativa", 0),
-    "videos": ("animo", "videos", 0),
-    "ia2": ("animo", "inteligencia", 0),
-    "animaciones": ("animo", "animaciones", 0),
-    "gratuitas": ("animo", "gratuitas", 0),
-    "celular": ("celular", "celular", 0),
-    "herramientas": ("celular", "herramientas", 0),
-    "unico": ("celular", "único", 0),
-    "comprarGuia": ("celular", "guía", 0),
-    "venezuela": ("venezuela", "Venezuela", 0),
-    "bolivares": ("venezuela", "tres", 0),
-    "pagoMovil": ("venezuela", "Pago", 0),
-    "usdt": ("venezuela", "tres", 1),
-    "binance": ("venezuela", "Binance", 0),
-    "comenta": ("cta", "comenta", 0),
-    "enlace": ("cta", "enlace", 0),
-    "arranca": ("cta", "arranca", 0),
+# (nombre del cue, frase que lo dispara) — en el MISMO orden del guion
+CUES = [
+    ("perdio", "perdió"), ("todo", "todo"), ("intentos", "Intentos"),
+    ("decisiones", "malas decisiones"), ("gastos", "gastos"), ("volvieron", "volvieron"),
+    ("dejaron", "dejaron"), ("cero", "cero"), ("frustrado", "Frustrado"),
+    ("sinsaber", "sin saber"), ("rendirse", "rendirse"), ("noche", "noche"),
+    ("telefono", "teléfono"), ("guia", "guía"), ("diferente", "diferente"),
+    ("magia", "magia"), ("crear", "crear videos"), ("ia", "inteligencia"),
+    ("gratis", "gratis"), ("ilimitados", "ilimitados"), ("conseguirla", "conseguirla"),
+    ("paso", "paso a paso"), ("videos", "video tras video"), ("gastar", "sin gastar"),
+    ("dias", "pocos días"), ("vistas", "vistas"), ("recuperando", "recuperando"),
+    ("proyecto", "levantando"), ("tiempo", "tiempo"), ("dinero", "dinero"),
+    ("comenta", "comenta"), ("palabra", "palabra guía"), ("enlace", "enlace"),
+    ("hoy", "empieza hoy"),
+]
+
+CLAVES = {
+    "perdio", "todo", "fallidos", "gastos", "cero", "frustrado", "rendirse", "telefono",
+    "guia", "diferente", "magia", "videos", "inteligencia", "artificial", "gratis",
+    "ilimitados", "vistas", "proyecto", "tiempo", "dinero", "comenta", "enlace", "hoy",
 }
+
+MAX_PALABRAS = 4
+MAX_LETRAS = 22
 
 
 def normalizar(texto: str) -> str:
-    texto = unicodedata.normalize("NFD", texto.lower())
-    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9]", "", texto)
+    sin_tildes = unicodedata.normalize("NFD", texto.lower())
+    return re.sub(r"[^a-z0-9ñ]", "", "".join(c for c in sin_tildes if unicodedata.category(c) != "Mn"))
 
 
-def repartir(palabras: list[str], inicio: float, fin: float) -> list[tuple[float, float]]:
-    """Reparte un tramo corto entre palabras según su longitud."""
-    pesos = [max(len(normalizar(p)), 1) for p in palabras]
-    total = sum(pesos)
-    tiempos = []
-    cursor = inicio
-    for peso in pesos:
-        siguiente = cursor + (fin - inicio) * peso / total
-        tiempos.append((cursor, siguiente))
-        cursor = siguiente
-    return tiempos
+def transcribir():
+    from faster_whisper import WhisperModel
 
-
-def transcribir(audio) -> list[dict]:
-    print(f"Transcribiendo con Whisper '{MODELO}'...")
-    modelo = WhisperModel(MODELO, device="cpu", compute_type="int8")
-    segmentos, _ = modelo.transcribe(
-        audio,
+    modelo = WhisperModel(os.getenv("WHISPER_MODEL", "small"), device="cpu", compute_type="int8")
+    segmentos, info = modelo.transcribe(
+        str(AUDIO),
         language="es",
-        beam_size=5,
         word_timestamps=True,
+        vad_filter=False,
         condition_on_previous_text=False,
-        vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 300},
-        initial_prompt="Guía para crear videos con inteligencia artificial. Venezuela, Pago Móvil, USDT, Binance.",
     )
-
-    oidas: list[dict] = []
-    for segmento in segmentos:
-        for palabra in segmento.words or []:
-            original = palabra.word.strip()
-            limpia = normalizar(original)
-            if not limpia:
-                continue
-            # Whisper suele escribir los números con cifras
-            equivalencias = {
-                "100": "cien por ciento" if "%" in original else "cien",
-                "3000": "tres mil",
-                "3": "tres",
-            }
-            partes = equivalencias.get(limpia, limpia).split()
-            for parte, (a, b) in zip(partes, repartir(partes, palabra.start, palabra.end)):
-                oidas.append({"norm": normalizar(parte), "start": a, "end": b})
-    return oidas
+    palabras = [
+        {"text": p.word.strip(), "start": float(p.start), "end": float(p.end)}
+        for s in segmentos
+        for p in (s.words or [])
+        if normalizar(p.word)
+    ]
+    return palabras, float(info.duration)
 
 
-def alinear(guion: list[str], oidas: list[dict], duracion: float) -> list[tuple[float, float]]:
-    """Asigna a cada palabra del guion un (start, end) tomado de Whisper."""
-    if not oidas:
-        raise RuntimeError("Whisper no detectó voz en public/voz.wav.")
-
+def alinear(oidas, duracion):
+    """Asigna a cada palabra del GUION el tiempo de la palabra que oyó Whisper."""
+    guion = GUION.split()
     a = [normalizar(p) for p in guion]
-    b = [o["norm"] for o in oidas]
-    tiempos: list[tuple[float, float] | None] = [None] * len(guion)
-    exactas = 0
+    b = [normalizar(p["text"]) for p in oidas]
+    bloques = SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
 
-    for tipo, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if tipo == "equal":
+    tiempos = [None] * len(guion)
+    pistas = {}  # tramos donde Whisper oyó algo distinto (ej. "2" en vez de "dos")
+    exactas = 0
+    for tipo, i1, i2, j1, j2 in bloques:
+        if tipo == "equal" or (tipo == "replace" and i2 - i1 == j2 - j1):
             for i, j in zip(range(i1, i2), range(j1, j2)):
                 tiempos[i] = (oidas[j]["start"], oidas[j]["end"])
-                exactas += 1
+            if tipo == "equal":
+                exactas += i2 - i1
         elif tipo == "replace":
-            tramo = repartir(guion[i1:i2], oidas[j1]["start"], oidas[j2 - 1]["end"])
-            tiempos[i1:i2] = tramo
-        elif tipo == "delete":
-            inicio = oidas[j1 - 1]["end"] if j1 > 0 else 0.0
-            fin = oidas[j1]["start"] if j1 < len(oidas) else duracion
-            fin = max(fin, inicio + 0.12 * (i2 - i1))
-            tiempos[i1:i2] = repartir(guion[i1:i2], inicio, fin)
+            pistas[(i1, i2)] = (oidas[j1]["start"], oidas[j2 - 1]["end"])
 
-    ratio = exactas / len(guion)
-    print(f"Coincidencia guion/audio: {ratio:.0%}")
-    if ratio < COINCIDENCIA_MINIMA:
-        escuchado = " ".join(b)
-        raise RuntimeError(
-            f"El audio no coincide con el guion ({ratio:.0%}). Whisper escuchó: {escuchado}"
+    cobertura = exactas / len(guion)
+    print(f"Coincidencia guion/audio: {cobertura:.0%}")
+    if cobertura < 0.6:
+        sys.exit(
+            "ERROR: voz.wav no coincide con GUION. Whisper oyó:\n"
+            + " ".join(p["text"] for p in oidas)
         )
 
-    # Garantiza orden creciente y valores dentro del audio
-    limpios: list[tuple[float, float]] = []
-    anterior = 0.0
-    for tramo in tiempos:
-        inicio, fin = tramo if tramo else (anterior, anterior + 0.1)
-        inicio = min(max(inicio, anterior), duracion)
-        fin = min(max(fin, inicio + 0.05), duracion)
-        limpios.append((inicio, fin))
-        anterior = inicio
-    return limpios
+    # Rellena huecos repartiendo el tiempo según el largo de cada palabra
+    i = 0
+    while i < len(guion):
+        if tiempos[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(guion) and tiempos[j] is None:
+            j += 1
+        izq = tiempos[i - 1][1] if i else 0.0
+        der = tiempos[j][0] if j < len(guion) else duracion
+        izq, der = pistas.get((i, j), (izq, max(der, izq + 0.08 * (j - i))))
+        total = sum(len(a[k]) + 1 for k in range(i, j))
+        t = izq
+        for k in range(i, j):
+            paso = (der - izq) * (len(a[k]) + 1) / total
+            tiempos[k] = (t, t + paso)
+            t += paso
+        i = j
+
+    palabras, anterior = [], 0.0
+    for texto, (ini, fin) in zip(guion, tiempos):
+        ini = min(max(ini, anterior), duracion)
+        fin = min(max(fin, ini + 0.06), duracion)
+        anterior = ini
+        palabras.append({
+            "text": texto,
+            "start": round(ini, 3),
+            "end": round(fin, 3),
+            "highlight": normalizar(texto) in CLAVES,
+        })
+    return palabras
 
 
-def construir_captions(oidas: list[dict], duracion: float) -> dict:
-    planas = []  # (escena, nº de página, texto, destacado)
-    num_pagina = 0
-    for escena, frases in GUION:
-        for frase in frases:
-            for token in frase.split():
-                planas.append((escena, num_pagina, token.replace("*", ""), "*" in token))
-            num_pagina += 1
+def buscar(normales, frase, desde):
+    objetivo = [normalizar(p) for p in frase.split()]
+    for i in range(desde, len(normales) - len(objetivo) + 1):
+        if normales[i : i + len(objetivo)] == objetivo:
+            return i
+    sys.exit(f"ERROR: la frase «{frase}» no está en GUION (o está fuera de orden).")
 
-    tiempos = alinear([p[2] for p in planas], oidas, duracion)
 
-    pages: list[dict] = []
-    ultima = -1
-    for (escena, pagina, texto, destacado), (inicio, fin) in zip(planas, tiempos):
-        if pagina != ultima:
-            pages.append({"scene": escena, "start": round(inicio, 3), "end": 0.0, "words": []})
-            ultima = pagina
-        pages[-1]["words"].append(
-            {"text": texto, "start": round(inicio, 3), "end": round(fin, 3), "highlight": destacado}
-        )
+def armar_datos(palabras, duracion):
+    normales = [normalizar(p["text"]) for p in palabras]
 
-    for i, page in enumerate(pages):
-        fin_voz = page["words"][-1]["end"]
-        siguiente = pages[i + 1]["start"] if i + 1 < len(pages) else duracion
-        # En pausas largas el subtítulo desaparece poco después de la última palabra
-        page["end"] = round(min(siguiente, fin_voz + 0.6), 3)
-    pages[-1]["end"] = round(duracion, 3)
+    inicios, cursor = [], 0
+    for _, frase in ESCENAS:
+        cursor = buscar(normales, frase, cursor)
+        inicios.append(cursor)
 
-    inicios = []
-    for escena, _ in GUION:
-        primera = next(p for p in pages if p["scene"] == escena)
-        inicios.append(max(primera["start"] - 0.12, 0.0))
-    inicios[0] = 0.0
-
-    scenes = [
-        {
-            "id": escena,
-            "start": round(inicios[i], 3),
-            "end": round(inicios[i + 1] if i + 1 < len(GUION) else duracion, 3),
-        }
-        for i, (escena, _) in enumerate(GUION)
+    limites = [0.0] + [round(max(0.0, palabras[i]["start"] - 0.12), 3) for i in inicios[1:]]
+    limites.append(round(duracion, 3))
+    escenas = [
+        {"id": nombre, "start": limites[n], "end": limites[n + 1]}
+        for n, (nombre, _) in enumerate(ESCENAS)
     ]
 
-    cues = {}
-    for nombre, (escena, palabra, n) in CUES.items():
-        coincidencias = [
-            w["start"]
-            for p in pages
-            if p["scene"] == escena
-            for w in p["words"]
-            if normalizar(w["text"]) == normalizar(palabra)
-        ]
-        cues[nombre] = coincidencias[n]
+    cues, cursor = {}, 0
+    for nombre, frase in CUES:
+        cursor = buscar(normales, frase, cursor)
+        cues[nombre] = palabras[cursor]["start"]
+        cursor += 1
 
-    return {
-        "duration": round(duracion, 3),
-        "scenes": scenes,
-        "cues": cues,
-        "pages": pages,
-    }
+    paginas, actual = [], []
+    for i, p in enumerate(palabras):
+        actual.append(p)
+        sig = palabras[i + 1] if i + 1 < len(palabras) else None
+        cortar = (
+            sig is None
+            or (i + 1) in inicios
+            or len(actual) >= MAX_PALABRAS
+            or re.search(r"[.,;:?!…]$", p["text"])
+            or sig["start"] - p["end"] > 0.45
+            or len(" ".join(w["text"] for w in actual + [sig])) > MAX_LETRAS
+        )
+        if cortar:
+            paginas.append({"start": actual[0]["start"], "end": actual[-1]["end"], "words": actual})
+            actual = []
+    for n, pagina in enumerate(paginas):
+        tope = paginas[n + 1]["start"] if n + 1 < len(paginas) else duracion
+        pagina["end"] = round(min(tope, pagina["end"] + 0.6), 3)
 
-
-def main() -> None:
-    os.makedirs(os.path.dirname(SALIDA_WAV), exist_ok=True)
-    if os.path.exists(SALIDA_WAV) and os.path.getsize(SALIDA_WAV) > 0:
-        print(f"Usando audio existente en {SALIDA_WAV}")
-    elif os.path.exists(RESPALDO_WAV) and os.path.getsize(RESPALDO_WAV) > 0:
-        shutil.copyfile(RESPALDO_WAV, SALIDA_WAV)
-        print(f"Copiado respaldo a {SALIDA_WAV}")
-    else:
-        raise FileNotFoundError(
-            "No se encontró public/voz.wav. Sube tu archivo public/voz.wav al repositorio para continuar."
+    sfx = []
+    if CARPETA_SFX.is_dir():
+        sfx = sorted(
+            f.name for f in CARPETA_SFX.iterdir()
+            if f.suffix.lower() in {".mp3", ".wav", ".ogg", ".m4a"} and f.stat().st_size > 0
         )
 
-    audio = decode_audio(SALIDA_WAV, sampling_rate=SAMPLE_RATE)
-    duracion = len(audio) / SAMPLE_RATE
-    captions = construir_captions(transcribir(audio), duracion)
+    return {"duration": round(duracion, 3), "scenes": escenas, "cues": cues, "pages": paginas, "sfx": sfx}
 
-    with open(SALIDA_JSON, "w", encoding="utf-8") as f:
-        json.dump(captions, f, ensure_ascii=False, indent=2)
-    print(f"Generado {SALIDA_JSON} con duración {duracion:.2f}s y {len(captions['pages'])} subtítulos")
+
+def main():
+    if not AUDIO.is_file() or AUDIO.stat().st_size < 10_000:
+        sys.exit("ERROR: falta public/voz.wav (tu locución). No se genera ninguna voz automática.")
+
+    oidas, duracion = transcribir()
+    if not oidas:
+        sys.exit("ERROR: Whisper no detectó palabras en voz.wav.")
+
+    datos = armar_datos(alinear(oidas, duracion), duracion)
+    SALIDA.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(f"OK: {SALIDA} | {datos['duration']} s | {len(datos['pages'])} páginas | SFX: {datos['sfx'] or 'ninguno'}")
+    for e in datos["scenes"]:
+        print(f"  {e['id']:<9} {e['start']:>6.2f} → {e['end']:>6.2f}")
 
 
 if __name__ == "__main__":
