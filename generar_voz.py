@@ -1,4 +1,5 @@
 
+
 """
 Genera public/captions.json a partir de TU locución (public/voz.wav).
 NO crea ni modifica audio: voz.wav solo se lee.
@@ -21,49 +22,48 @@ SALIDA = RAIZ / "public" / "captions.json"
 CARPETA_SFX = RAIZ / "public" / "sfx"
 
 GUION = (
-    "Lo perdió todo. Intentos fallidos, malas decisiones y gastos que nunca volvieron... "
-    "lo dejaron en cero. Frustrado y sin saber qué hacer, pensó en rendirse. "
-    "Hasta que una noche, navegando en su teléfono, encontró una guía diferente. "
-    "No le prometía magia... le enseñaba a crear videos con inteligencia artificial "
-    "completamente gratis e ilimitados. Decidió conseguirla, aplicó el paso a paso desde cero "
-    "y empezó a sacar video tras video sin gastar de más. "
-    "En pocos días ya estaba ganando vistas, recuperando el terreno y levantando su proyecto. "
-    "Si tú tampoco quieres seguir perdiendo tiempo ni dinero, comenta la palabra guía "
-    "o entra al enlace de mi perfil y empieza hoy mismo."
+    "Gratis. Sí, todo este video que estás viendo se hizo cien por ciento gratis. "
+    "Sin suscripciones, sin cursos. "
+    "Y lo mejor: tú también puedes hacerlo hoy mismo, sin pagar un centavo, "
+    "solo con inteligencia artificial y herramientas gratuitas. "
+    "¿No quieres mostrar tu cara? No hace falta. ¿No te gusta tu voz? "
+    "Usa una de IA, como esta que estás escuchando. "
+    "Animaciones, subtítulos dinámicos, videos brutales. Haz historias, datos curiosos, "
+    "lo que se te pegue la gana, ¡hasta promocionar lo que tú vendes! "
+    "Y mira lo que pasa con tus ventas: ¡para arriba! "
+    "Porque hoy estos videos con IA están rompiendo las redes. "
+    "Afuera te cobran una fortuna por enseñarte esto, y aquí no. "
+    "Así que aprovecha antes de que pase la ola: sígueme y comenta la palabra guía, "
+    "y te paso el paso a paso completo para que arranques sin gastar nada."
 )
 
 # (id de escena, primeras palabras de la escena) — en orden
 ESCENAS = [
-    ("gancho", "Lo perdió todo"),
-    ("caida", "Intentos fallidos"),
-    ("rendirse", "Frustrado y sin"),
-    ("telefono", "Hasta que una"),
-    ("guia", "No le prometía"),
-    ("accion", "Decidió conseguirla"),
-    ("vistas", "En pocos días"),
-    ("cta", "Si tú tampoco"),
+    ("gancho", "Gratis"),
+    ("puedes", "Y lo mejor"),
+    ("cara", "No quieres mostrar"),
+    ("formatos", "Animaciones"),
+    ("ventas", "Y mira lo que"),
+    ("contraste", "Afuera te cobran"),
+    ("cierre", "Así que aprovecha"),
 ]
 
 # (nombre del cue, frase que lo dispara) — en el MISMO orden del guion
 CUES = [
-    ("perdio", "perdió"), ("todo", "todo"), ("intentos", "Intentos"),
-    ("decisiones", "malas decisiones"), ("gastos", "gastos"), ("volvieron", "volvieron"),
-    ("dejaron", "dejaron"), ("cero", "cero"), ("frustrado", "Frustrado"),
-    ("sinsaber", "sin saber"), ("rendirse", "rendirse"), ("noche", "noche"),
-    ("telefono", "teléfono"), ("guia", "guía"), ("diferente", "diferente"),
-    ("magia", "magia"), ("crear", "crear videos"), ("ia", "inteligencia"),
-    ("gratis", "gratis"), ("ilimitados", "ilimitados"), ("conseguirla", "conseguirla"),
-    ("paso", "paso a paso"), ("videos", "video tras video"), ("gastar", "sin gastar"),
-    ("dias", "pocos días"), ("vistas", "vistas"), ("recuperando", "recuperando"),
-    ("proyecto", "levantando"), ("tiempo", "tiempo"), ("dinero", "dinero"),
-    ("comenta", "comenta"), ("palabra", "palabra guía"), ("enlace", "enlace"),
-    ("hoy", "empieza hoy"),
+    ("gratis", "Gratis"), ("cien", "cien por ciento"), ("suscripciones", "sin suscripciones"),
+    ("cursos", "sin cursos"), ("hoy", "hoy mismo"), ("ia", "inteligencia artificial"),
+    ("herramientas", "herramientas gratuitas"), ("cara", "tu cara"), ("voz", "tu voz"),
+    ("vozia", "una de IA"), ("subtitulos", "subtítulos dinámicos"), ("historias", "historias"),
+    ("datos", "datos curiosos"), ("producto", "promocionar"), ("arriba", "para arriba"),
+    ("virales", "rompiendo las redes"), ("caro", "te cobran"), ("aqui", "aquí no"),
+    ("sigueme", "sígueme"), ("comenta", "comenta"), ("paso", "paso a paso"),
+    ("arranques", "arranques"),
 ]
 
 CLAVES = {
-    "perdio", "todo", "fallidos", "gastos", "cero", "frustrado", "rendirse", "telefono",
-    "guia", "diferente", "magia", "videos", "inteligencia", "artificial", "gratis",
-    "ilimitados", "vistas", "proyecto", "tiempo", "dinero", "comenta", "enlace", "hoy",
+    "gratis", "suscripciones", "cursos", "inteligencia", "artificial", "herramientas",
+    "cara", "voz", "ia", "historias", "producto", "arriba", "redes", "sigueme",
+    "comenta", "guia", "paso",
 }
 
 MAX_PALABRAS = 4
