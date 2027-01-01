@@ -1,12 +1,13 @@
-
-import React, {createContext, useContext, useEffect, useState} from 'react';
+import React, {createContext, useContext} from 'react';
 import {
 	AbsoluteFill,
 	Audio,
 	Composition,
 	Easing,
+	Sequence,
 	continueRender,
 	delayRender,
+	getStaticFiles,
 	interpolate,
 	registerRoot,
 	staticFile,
@@ -17,7 +18,7 @@ import type {CalculateMetadataFunction} from 'remotion';
 const FPS = 30;
 const ANCHO = 1080;
 const ALTO = 1920;
-const COLA_SEG = 0.8; // aire al final, después de la última palabra
+const COLA_SEG = 0.5; // aire al final, después de la última palabra
 
 const ORO = '#F5B95A';
 const ORO_2 = '#E5A94C';
@@ -27,6 +28,31 @@ const VERDE = '#3DDC84';
 const ROJO = '#FF4D4F';
 const SANS = "'Montserrat', 'DejaVu Sans', sans-serif";
 const SERIF = "'Playfair Display', 'DejaVu Serif', Georgia, serif";
+
+/* ───────────────────────── FUENTES ───────────────────────── */
+// El workflow instala fonts-montserrat; esto suma la serif y nunca bloquea el render
+if (typeof document !== 'undefined') {
+	const espera = delayRender('fuentes');
+	let listo = false;
+	const terminar = () => {
+		if (listo) return;
+		listo = true;
+		continueRender(espera);
+	};
+	const link = document.createElement('link');
+	link.rel = 'stylesheet';
+	link.href =
+		'https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Playfair+Display:ital,wght@1,700&display=block';
+	link.onload = () => {
+		Promise.all([
+			document.fonts.load('900 60px Montserrat'),
+			document.fonts.load('italic 700 60px "Playfair Display"'),
+		]).then(terminar, terminar);
+	};
+	link.onerror = terminar;
+	document.head.appendChild(link);
+	setTimeout(terminar, 8000);
+}
 
 /* ───────────────────────── GUION Y ANCLAS ─────────────────────────
  * Cada ancla es una lista de frases alternativas (de más a menos específica).
@@ -100,7 +126,7 @@ const ORDEN: IdEscena[] = ['gancho', 'puedes', 'cara', 'formatos', 'ventas', 'co
 
 /* ───────────────────────── LECTURA DE DATOS ───────────────────────── */
 type Palabra = {texto: string; ini: number; fin: number};
-type Pagina = {words: Palabra[]};
+type Pagina = {words: Palabra[]; fin: number};
 type Datos = {
 	paginas: Pagina[];
 	anclas: Record<string, number>; // segundos
@@ -138,60 +164,42 @@ const buscar = (tokens: Token[], frases: string[], desde: number, hasta: number)
 	return -1;
 };
 
-const leerTiempo = (w: any, tipo: 'start' | 'end'): number | null => {
-	const opciones: [unknown, number][] = [
-		[w[tipo], 1],
-		[w[`${tipo}Sec`], 1],
-		[w[`${tipo}Ms`], 1 / 1000],
-		[w[tipo === 'start' ? 'fromMs' : 'toMs'], 1 / 1000],
-		[w[`${tipo}Frame`], 1 / FPS],
-	];
-	for (const [v, factor] of opciones) {
-		if (v !== undefined && v !== null && Number.isFinite(Number(v))) return Number(v) * factor;
-	}
-	return null;
-};
-
 // En pantalla no puede aparecer dinero: "un centavo" se muestra como "nada"
-const limpiarSubtitulos = (palabras: Palabra[]): Palabra[] => {
-	const salida: Palabra[] = [];
+type ConPagina = Palabra & {pagina: number};
+
+const limpiarSubtitulos = (palabras: ConPagina[]): ConPagina[] => {
+	const salida: ConPagina[] = [];
 	for (const p of palabras) {
-		let {texto, ini} = p;
+		let {texto, ini, pagina} = p;
 		texto = texto.replace(/[$€£¥₡₲₿]/g, '');
 		if (/^centavos?$/.test(normalizar(texto))) {
 			const previa = salida[salida.length - 1];
 			if (previa && normalizar(previa.texto) === 'un') {
 				ini = previa.ini;
+				pagina = previa.pagina;
 				salida.pop();
 			}
 			texto = texto.replace(/centavos?/i, 'nada');
 		}
-		if (texto.trim()) salida.push({texto: texto.trim(), ini, fin: p.fin});
+		if (texto.trim()) salida.push({texto: texto.trim(), ini, fin: p.fin, pagina});
 	}
 	return salida;
 };
 
-const leerDatos = (json: any, duracionAudio: number): Datos => {
-	const crudas: any[] = Array.isArray(json?.pages) ? json.pages : [json];
-	const porPagina: Palabra[][] = crudas.map((pg) =>
-		(pg?.words ?? []).flatMap((w: any) => {
-			const texto = String(w.text ?? w.word ?? '').trim();
-			const ini = leerTiempo(w, 'start');
-			if (!texto || ini === null) return [];
-			return [{texto, ini, fin: leerTiempo(w, 'end') ?? ini}];
-		}),
+const leerDatos = (json: any): Datos => {
+	const crudas: any[] = Array.isArray(json?.pages) ? json.pages : [];
+	const palabras: ConPagina[] = crudas.flatMap((pg, pagina) =>
+		(pg.words ?? []).map((w: any) => ({
+			texto: String(w.text ?? '').trim(),
+			ini: Number(w.start),
+			fin: Number(w.end),
+			pagina,
+		})),
 	);
-	const palabras = porPagina.flat();
-	if (palabras.length === 0) {
-		throw new Error('public/captions.json no tiene palabras con tiempo en pages[].words');
+	if (palabras.length === 0 || palabras.some((p) => !Number.isFinite(p.ini) || !Number.isFinite(p.fin))) {
+		throw new Error('captions.json sin pages[].words con start/end. Ejecuta generar_voz.py');
 	}
-
 	const ultimoFin = Math.max(...palabras.map((p) => p.fin));
-	if (ultimoFin > duracionAudio * 3 + 5) {
-		throw new Error(
-			`captions.json llega a ${ultimoFin} y voz.wav dura ${duracionAudio.toFixed(1)}s: revisa las unidades (se esperan segundos)`,
-		);
-	}
 
 	const tokens: Token[] = palabras.flatMap((p) =>
 		normalizar(p.texto)
@@ -226,36 +234,22 @@ const leerDatos = (json: any, duracionAudio: number): Datos => {
 		}
 	});
 
-	// 3) Páginas de subtítulos (máximo 6 palabras por pantalla)
-	const paginas: Pagina[] = porPagina.flatMap((pg) => {
-		const limpias = limpiarSubtitulos(pg);
-		const trozos = Math.ceil(limpias.length / 6);
-		const tam = Math.ceil(limpias.length / Math.max(trozos, 1));
-		return Array.from({length: trozos}, (_, i) => ({words: limpias.slice(i * tam, (i + 1) * tam)}));
+	// 3) Las mismas páginas que arma generar_voz.py
+	const limpias = limpiarSubtitulos(palabras);
+	const paginas: Pagina[] = crudas.flatMap((pg, n) => {
+		const words = limpias.filter((p) => p.pagina === n);
+		return words.length ? [{words, fin: Number(pg.end) || words[words.length - 1].fin}] : [];
 	});
 
-	return {paginas, anclas, duracionSeg: Math.max(duracionAudio, ultimoFin) + COLA_SEG};
+	return {paginas, anclas, duracionSeg: Math.max(Number(json.duration) || 0, ultimoFin) + COLA_SEG};
 };
-
-const duracionDeAudio = (src: string) =>
-	new Promise<number>((resolve, reject) => {
-		const a = document.createElement('audio');
-		a.preload = 'metadata';
-		a.onloadedmetadata = () =>
-			Number.isFinite(a.duration) ? resolve(a.duration) : reject(new Error('Duración de voz.wav ilegible'));
-		a.onerror = () => reject(new Error('No se pudo cargar public/voz.wav'));
-		a.src = src;
-	});
 
 type Props = {datos: Datos | null};
 
 const calcular: CalculateMetadataFunction<Props> = async ({props}) => {
-	const [respuesta, duracionAudio] = await Promise.all([
-		fetch(staticFile('captions.json')),
-		duracionDeAudio(staticFile('voz.wav')),
-	]);
+	const respuesta = await fetch(staticFile('captions.json'));
 	if (!respuesta.ok) throw new Error('No se pudo leer public/captions.json');
-	const datos = leerDatos(await respuesta.json(), duracionAudio);
+	const datos = leerDatos(await respuesta.json());
 	return {durationInFrames: Math.ceil(datos.duracionSeg * FPS), props: {...props, datos}};
 };
 
@@ -760,7 +754,7 @@ const Subtitulos: React.FC<{paginas: Pagina[]}> = ({paginas}) => {
 	});
 	if (n < 0) return null;
 	const words = paginas[n].words;
-	if (frame > enFrame(words[words.length - 1].fin) + 18) return null;
+	if (frame >= enFrame(paginas[n].fin)) return null;
 
 	let activa = -1;
 	words.forEach((w, i) => {
@@ -802,6 +796,18 @@ const Subtitulos: React.FC<{paginas: Pagina[]}> = ({paginas}) => {
 	);
 };
 
+/* ───────────────────────── EFECTOS DE SONIDO (opcionales) ───────────────────────── */
+// Solo suenan si el archivo existe en public/sfx/
+const Efecto: React.FC<{archivo: string; seg: number; volumen: number}> = ({archivo, seg, volumen}) =>
+	getStaticFiles().some((f) => f.name === archivo) ? (
+		<Sequence from={Math.round(seg * FPS)} durationInFrames={45}>
+			<Audio src={staticFile(archivo)} volume={volumen} />
+		</Sequence>
+	) : null;
+
+/** Anclas en las que entra un elemento (para el "pop") */
+const POPS = ORDEN.flatMap((id) => Object.keys(GUION[id].pops).map((clave) => `${id}.${clave}`));
+
 /* ───────────────────────── COMPOSICIÓN ───────────────────────── */
 const Fondo: React.FC = () => {
 	const frame = useCurrentFrame();
@@ -816,36 +822,8 @@ const Fondo: React.FC = () => {
 	);
 };
 
-/** Carga Montserrat y Playfair; si no hay red, sigue con las fuentes del runner */
-const useFuentes = () => {
-	const [handle] = useState(() => delayRender('Cargando fuentes'));
-	useEffect(() => {
-		let listo = false;
-		const terminar = () => {
-			if (listo) return;
-			listo = true;
-			continueRender(handle);
-		};
-		const limite = setTimeout(terminar, 8000);
-		const link = document.createElement('link');
-		link.rel = 'stylesheet';
-		link.href =
-			'https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Playfair+Display:ital,wght@1,700&display=block';
-		link.onload = () => {
-			Promise.all([
-				document.fonts.load('900 60px Montserrat'),
-				document.fonts.load('italic 700 60px "Playfair Display"'),
-			]).then(terminar, terminar);
-		};
-		link.onerror = terminar;
-		document.head.appendChild(link);
-		return () => clearTimeout(limite);
-	}, [handle]);
-};
-
 const ReelVideo: React.FC<Props> = ({datos}) => {
 	const frame = useCurrentFrame();
-	useFuentes();
 	if (!datos) return null;
 	const SALIDA = 9;
 
@@ -869,6 +847,13 @@ const ReelVideo: React.FC<Props> = ({datos}) => {
 					);
 				})}
 				<Subtitulos paginas={datos.paginas} />
+				{ORDEN.slice(1).map((id) => (
+					<Efecto key={`corte-${id}`} archivo="sfx/whoosh.mp3" seg={datos.anclas[id]} volumen={0.22} />
+				))}
+				{POPS.map((clave) => (
+					<Efecto key={clave} archivo="sfx/pop.mp3" seg={datos.anclas[clave]} volumen={0.18} />
+				))}
+				<Efecto archivo="sfx/success.mp3" seg={datos.anclas['cierre.sigueme']} volumen={0.35} />
 			</AbsoluteFill>
 		</Anclas.Provider>
 	);
