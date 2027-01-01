@@ -137,35 +137,13 @@ const buscar = (tokens: Token[], frases: string[], desde: number, hasta: number)
 	return -1;
 };
 
-// En pantalla no puede aparecer dinero:
-// "sin pagar (ni) un centavo" se muestra como "SIN PAGAR NADA"; cualquier otro "centavo", como "NADA"
+// El texto sale tal cual de captions.json; solo se quitan símbolos de moneda
 type ConPagina = Palabra & {pagina: number};
 
-const limpiarSubtitulos = (palabras: ConPagina[]): ConPagina[] => {
-	const salida: ConPagina[] = [];
-	for (const p of palabras) {
-		const texto = p.texto.replace(/[$€£¥₡₲₿]/g, '').trim();
-		if (!/^centavos?$/.test(normalizar(texto))) {
-			if (texto) salida.push({...p, texto});
-			continue;
-		}
-		let {ini, pagina} = p;
-		while (salida.length && ['ni', 'un', 'solo'].includes(normalizar(salida[salida.length - 1].texto))) {
-			const previa = salida.pop()!;
-			ini = previa.ini;
-			pagina = previa.pagina;
-		}
-		const [sin, pagar] = salida.slice(-2);
-		if (sin && pagar && normalizar(sin.texto) === 'sin' && normalizar(pagar.texto) === 'pagar') {
-			sin.texto = 'SIN';
-			pagar.texto = 'PAGAR';
-			pagina = sin.pagina;
-			pagar.pagina = pagina;
-		}
-		salida.push({texto: 'NADA', ini, fin: p.fin, pagina});
-	}
-	return salida;
-};
+const limpiarSubtitulos = (palabras: ConPagina[]): ConPagina[] =>
+	palabras
+		.map((p) => ({...p, texto: p.texto.replace(/[$€£¥₡₲₿]/g, '').trim()}))
+		.filter((p) => p.texto);
 
 const leerDatos = (json: any): Datos => {
 	const crudas: any[] = Array.isArray(json?.pages) ? json.pages : [];
