@@ -74,117 +74,101 @@ if (typeof document !== 'undefined') {
   setTimeout(terminar, 8000);
 }
 
-/* ───────────────────────────── Datos de captions ───────────────────────────── */
+/* ──────────────── Anclas: cada cosa nace de una palabra del guion ──────────────── */
 
 type Palabra = {text: string; start: number; end: number; highlight: boolean};
 type Pagina = {words: Palabra[]; start: number; end: number};
-type Datos = {duracion: number; paginas: Pagina[]; escenas: number[]};
-type Props = {datos: Datos};
 
-const VACIO: Datos = {duracion: 48, paginas: [], escenas: []};
+/**
+ * [nombre, palabra o frase del guion]. Van en el MISMO orden en que se dicen.
+ * El tiempo del ancla es el inicio de la primera palabra de la frase.
+ */
+const GUION = [
+  // 1. Gancho
+  ['lo', 'Lo'], ['perdio', 'perdió'], ['todo', 'todo'],
+  // 2. Caída
+  ['intentos', 'Intentos'], ['fallidos', 'fallidos'], ['malas', 'malas'], ['decisiones', 'decisiones'],
+  ['gastos', 'gastos'], ['nunca', 'nunca'], ['volvieron', 'volvieron'], ['dejaron', 'lo dejaron'], ['cero', 'cero'],
+  // 3. Rendirse
+  ['frustrado', 'Frustrado'], ['sin', 'sin'], ['saber', 'saber'], ['que', 'qué'], ['hacer', 'hacer'],
+  ['penso', 'pensó'], ['rendirse', 'rendirse'],
+  // 4. Teléfono
+  ['hasta', 'Hasta'], ['noche', 'noche'], ['navegando', 'navegando'], ['telefono', 'teléfono'],
+  ['encontro', 'encontró'], ['guia', 'guía'], ['diferente', 'diferente'],
+  // 5. La guía
+  ['no', 'No'], ['prometia', 'prometía'], ['magia', 'magia'], ['ensenaba', 'le enseñaba'], ['crear', 'crear'],
+  ['inteligencia', 'inteligencia'], ['completamente', 'completamente'], ['gratis', 'gratis'], ['ilimitados', 'ilimitados'],
+  // 6. Acción
+  ['decidio', 'Decidió'], ['conseguirla', 'conseguirla'], ['aplico', 'aplicó'], ['paso1', 'paso'], ['paso2', 'a'],
+  ['paso3', 'paso'], ['desde', 'desde'], ['cero2', 'cero'], ['empezo', 'y empezó'], ['sacar', 'sacar'],
+  ['video1', 'video'], ['tras', 'tras'], ['video2', 'video'], ['sinGastar', 'sin gastar'], ['gastar', 'gastar'],
+  // 7. Resultados
+  ['enPocos', 'En pocos'], ['pocos', 'pocos'], ['dias', 'días'], ['ganando', 'ganando'], ['vistas', 'vistas'],
+  ['recuperando', 'recuperando'], ['terreno', 'terreno'], ['levantando', 'levantando'], ['proyecto', 'proyecto'],
+  // 8. Llamado a la acción
+  ['si', 'Si'], ['tiempo', 'tiempo'], ['dinero', 'dinero'], ['comenta', 'comenta'], ['palabraGuia', 'guía'],
+  ['oEntra', 'o entra'], ['enlace', 'enlace'], ['perfil', 'perfil'], ['empieza', 'empieza'], ['hoy', 'hoy'],
+] as const;
 
-const num = (...v: unknown[]): number | undefined =>
-  v.find((x) => typeof x === 'number' && Number.isFinite(x)) as number | undefined;
+type Ancla = (typeof GUION)[number][0];
+type Marcas = Record<Ancla, {t: number; finAnterior: number}>;
+type Datos = {duracion: number; paginas: Pagina[]; marcas: Marcas};
+type Props = {datos: Datos | null};
 
 const limpiar = (t: string) =>
   t
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9ñ]/g, '');
+    .replace(/[^a-z0-9]/g, '');
 
-const normalizar = (json: any): Datos => {
-  const crudas: any[] = Array.isArray(json?.pages) ? json.pages : [];
-  const leidas: Palabra[][] = crudas.map((p: any) => {
-    const lista: any[] = Array.isArray(p) ? p : p?.words ?? p?.tokens ?? [];
-    return lista
-      .map((w: any) => {
-        const ms = num(w.startMs, w.fromMs);
-        const msFin = num(w.endMs, w.toMs);
-        const start = ms !== undefined ? ms / 1000 : num(w.start) ?? 0;
-        const end = msFin !== undefined ? msFin / 1000 : num(w.end) ?? start + 0.3;
-        return {
-          text: String(w.text ?? w.word ?? '').trim(),
-          start,
-          end,
-          highlight: Boolean(w.highlight),
-        };
-      })
-      .filter((w) => w.text.length > 0);
-  });
+const leerDatos = (json: any): Datos => {
+  const paginas: Pagina[] = Array.isArray(json?.pages) ? json.pages : [];
+  const palabras = paginas.flatMap((p) => p.words ?? []);
+  if (!palabras.length) throw new Error('captions.json no tiene pages[].words. Ejecuta generar_voz.py');
 
-  const ultimo = Math.max(0, ...leidas.flat().map((w) => w.end));
-  let duracion = num(json?.duration) ?? (num(json?.durationMs) ?? 0) / 1000;
-  if (!duracion) duracion = ultimo || 48;
-  duracion = Math.max(duracion, ultimo);
-
-  // Páginas largas se parten en bloques de 4 palabras como máximo
-  const bloques: Palabra[][] = [];
-  leidas.forEach((ws) => {
-    const n = Math.ceil(ws.length / 4);
-    const tam = n ? Math.ceil(ws.length / n) : 0;
-    for (let i = 0; i < n; i++) bloques.push(ws.slice(i * tam, (i + 1) * tam));
-  });
-  const paginas: Pagina[] = bloques.map((ws, i) => {
-    const sig = bloques[i + 1];
-    const fin = ws[ws.length - 1].end + 0.45;
-    return {words: ws, start: ws[0].start, end: sig ? Math.min(sig[0].start, fin) : fin};
-  });
-
-  return {duracion, paginas, escenas: calcularEscenas(json, leidas.flat(), duracion)};
-};
-
-/**
- * Inicio (en segundos) de las 8 escenas de la historia.
- * 1) captions.scenes con 8 elementos  2) palabras clave del audio  3) proporción.
- */
-const calcularEscenas = (json: any, palabras: Palabra[], dur: number): number[] => {
-  const propias: any[] = Array.isArray(json?.scenes) ? json.scenes : [];
-  if (propias.length === 8) {
-    const t = propias.map((s) => {
-      const ms = num(s?.startMs);
-      return ms !== undefined ? ms / 1000 : num(s?.start, s?.time);
-    });
-    if (t.every((x, i) => x !== undefined && (i === 0 || x > (t[i - 1] as number)) && x < dur)) {
-      return [0, ...(t.slice(1) as number[])];
-    }
+  const normales = palabras.map((w) => limpiar(w.text));
+  const marcas = {} as Marcas;
+  let cursor = 0;
+  for (const [nombre, frase] of GUION) {
+    const objetivo = frase.split(' ').map(limpiar);
+    let i = cursor;
+    while (i < normales.length && !objetivo.every((o, k) => normales[i + k] === o)) i++;
+    // Mejor fallar que adivinar: adivinar es lo que adelantaba las escenas
+    if (i >= normales.length) throw new Error(`No encuentro «${frase}» (${nombre}) en captions.json`);
+    marcas[nombre] = {t: palabras[i].start, finAnterior: i ? palabras[i - 1].end : 0};
+    cursor = i + 1;
   }
 
-  const base = [0, 0.13, 0.25, 0.37, 0.48, 0.62, 0.74, 0.86];
-  const claves: string[][] = [
-    [],
-    ['frustr', 'rendir', 'rendi', 'tirar', 'cansad'],
-    ['noche', 'telefono', 'celular', 'encontre'],
-    ['magia', 'promet'],
-    ['aplic', 'paso', 'desde'],
-    ['empece', 'sacar', 'video'],
-    ['dias', 'vistas'],
-    ['comenta', 'escribe', 'enlace', 'perfil'],
-  ];
-  const salida = [0];
-  for (let i = 1; i < 8; i++) {
-    const esperado = base[i] * dur;
-    const candidatas = palabras.filter(
-      (w) =>
-        claves[i].some((k) => limpiar(w.text).startsWith(k)) &&
-        Math.abs(w.start - esperado) < dur * 0.09 &&
-        w.start > salida[i - 1] + 2.5,
-    );
-    candidatas.sort((a, b) => Math.abs(a.start - esperado) - Math.abs(b.start - esperado));
-    const t = candidatas.length ? candidatas[0].start - 0.2 : esperado;
-    salida.push(Math.max(t, salida[i - 1] + 2));
-  }
-  return salida;
+  const duracion = Math.max(Number(json.duration) || 0, palabras[palabras.length - 1].end);
+  return {duracion, paginas, marcas};
 };
 
 const calcularMetadata: CalculateMetadataFunction<Props> = async () => {
   const res = await fetch(staticFile('captions.json'));
   if (!res.ok) throw new Error('No se pudo leer public/captions.json');
-  const datos = normalizar(await res.json());
+  const datos = leerDatos(await res.json());
   return {durationInFrames: Math.ceil((datos.duracion + 0.5) * FPS), props: {datos}};
 };
 
 const existe = (ruta: string) => getStaticFiles().some((f) => f.name === ruta);
+
+/** Marcas del guion + fotograma en que empieza el plano actual */
+const Reloj = React.createContext<{marcas: Marcas; desde: number} | null>(null);
+
+/** Fotograma (dentro del plano) en el que se dice una palabra. Nunca antes. */
+const useAt = () => {
+  const {marcas, desde} = React.useContext(Reloj)!;
+  return (a: Ancla) => Math.ceil(marcas[a].t * FPS - 0.001) - desde;
+};
+
+/** Devuelve el último valor cuyo momento ya llegó */
+function segun<T>(f: number, inicial: T, ...cambios: [number, T][]): T {
+  return cambios.reduce<T>((actual, [desde, valor]) => (f >= desde ? valor : actual), inicial);
+}
+
+/** "Ya estaba en pantalla": sin animación de entrada */
+const YA = -60;
 
 /* ─────────────────────────────── Utilidades ─────────────────────────────── */
 
@@ -427,7 +411,7 @@ const Timeline: React.FC<{x: number; y: number; w: number; h: number}> = ({x, y,
 
 /* ─────────────────────────────── Personaje ─────────────────────────────── */
 
-type Expr = 'cansado' | 'frustrado' | 'triste' | 'asombro' | 'confiado' | 'neutro';
+type Expr = 'cansado' | 'frustrado' | 'triste' | 'asombro' | 'confiado' | 'neutro' | 'duda' | 'decidido';
 type Pose = 'reposo' | 'cabeza' | 'ojos' | 'telefono' | 'senalar' | 'celebrar';
 
 const Rizos: React.FC<{puntos: number[][]; color?: string}> = ({puntos, color = C.pelo}) => (
@@ -450,8 +434,8 @@ const Rizos: React.FC<{puntos: number[][]; color?: string}> = ({puntos, color = 
 const Cara: React.FC<{expr: Expr; ojosTapados?: boolean}> = ({expr, ojosTapados}) => {
   const f = useCurrentFrame();
   const parpadeo = f % 84 < 4;
-  const parpado = parpadeo ? 1 : {cansado: 0.48, frustrado: 0.28, triste: 0.34, asombro: 0, confiado: 0.14, neutro: 0.08}[expr];
-  const ceja = {cansado: -6, frustrado: 17, triste: -15, asombro: 0, confiado: 5, neutro: 0}[expr];
+  const parpado = parpadeo ? 1 : {cansado: 0.48, frustrado: 0.28, triste: 0.34, asombro: 0, confiado: 0.14, neutro: 0.08, duda: 0.18, decidido: 0.2}[expr];
+  const ceja = {cansado: -6, frustrado: 17, triste: -15, asombro: 0, confiado: 5, neutro: 0, duda: -4, decidido: 12}[expr];
   const cejaY = expr === 'asombro' ? -62 : -48;
   const ry = expr === 'asombro' ? 27 : 21;
   const mirada = onda(f, 100, 4);
@@ -478,7 +462,7 @@ const Cara: React.FC<{expr: Expr; ojosTapados?: boolean}> = ({expr, ojosTapados}
           <path key={x} d={`M ${x - 22} 25 q 22 10 44 0`} stroke="#8d5a52" strokeWidth={5} fill="none" opacity={0.6} />
         ))}
       <path d={`M -76 ${cejaY} q 27 -14 54 0`} stroke={C.pelo} strokeWidth={13} strokeLinecap="round" fill="none" transform={`rotate(${ceja} -49 ${cejaY})`} />
-      <path d={`M 22 ${cejaY} q 27 -14 54 0`} stroke={C.pelo} strokeWidth={13} strokeLinecap="round" fill="none" transform={`rotate(${-ceja} 49 ${cejaY})`} />
+      <path d={`M 22 ${cejaY} q 27 -14 54 0`} stroke={C.pelo} strokeWidth={13} strokeLinecap="round" fill="none" transform={`translate(0 ${expr === 'duda' ? -18 : 0}) rotate(${-ceja} 49 ${cejaY})`} />
       <path d="M 2 4 q -6 30 -14 40 q 12 10 28 2" stroke={C.pielSombra} strokeWidth={8} fill="none" strokeLinecap="round" />
       {expr === 'asombro' && <ellipse cx={0} cy={88} rx={24} ry={30 + onda(f, 20, 3)} fill="#6e2f2c" />}
       {expr === 'confiado' && (
@@ -490,6 +474,8 @@ const Cara: React.FC<{expr: Expr; ojosTapados?: boolean}> = ({expr, ojosTapados}
       {(expr === 'triste' || expr === 'frustrado') && (
         <path d="M -38 96 Q 0 66 38 96" stroke="#6e2f2c" strokeWidth={11} fill="none" strokeLinecap="round" />
       )}
+      {expr === 'duda' && <path d="M -32 90 q 16 -14 32 0 t 32 -4" stroke="#6e2f2c" strokeWidth={10} fill="none" strokeLinecap="round" />}
+      {expr === 'decidido' && <path d="M -36 82 Q 2 104 38 76" stroke="#6e2f2c" strokeWidth={11} fill="none" strokeLinecap="round" />}
       {(expr === 'cansado' || expr === 'neutro') && (
         <path d={`M -32 86 Q 0 ${expr === 'neutro' ? 100 : 82} 32 86`} stroke="#6e2f2c" strokeWidth={11} fill="none" strokeLinecap="round" />
       )}
@@ -591,7 +577,7 @@ const Lateral: React.FC<{expr: Expr}> = ({expr}) => {
         <ellipse cx={50} cy={-6} rx={16} ry={feliz ? 15 : 10} fill="#fff" />
         <circle cx={56} cy={-5} r={8} fill="#3a231a" />
         <path d={`M 30 ${feliz ? -40 : -32} q 24 -12 48 ${expr === 'frustrado' ? 14 : 2}`} stroke={C.pelo} strokeWidth={11} fill="none" strokeLinecap="round" />
-        <path d={feliz ? 'M 52 70 Q 74 96 92 66' : 'M 54 82 Q 74 70 92 76'} stroke="#6e2f2c" strokeWidth={9} fill="none" strokeLinecap="round" />
+        <path d={feliz ? 'M 52 70 Q 74 96 92 66' : expr === 'asombro' ? 'M 68 72 q 16 -6 16 10 q -2 16 -16 8 z' : 'M 54 82 Q 74 70 92 76'} stroke="#6e2f2c" strokeWidth={9} fill="none" strokeLinecap="round" />
         <Rizos puntos={[[-45, -62, 42], [8, -78, 40], [55, -66, 32]]} />
       </g>
       <path d={`M 300 1070 Q 340 1235 ${545 + tecla} 1232`} stroke={C.ropaSombra} strokeWidth={80} fill="none" strokeLinecap="round" />
@@ -672,45 +658,6 @@ const Marca: React.FC<{ok: boolean; delay: number}> = ({ok, delay}) => {
         <path d={ok ? 'M15 29 l9 9 l18 -19' : 'M19 19 L37 37 M37 19 L19 37'} stroke="#fff" strokeWidth="7" fill="none" strokeLinecap="round" />
       </g>
     </svg>
-  );
-};
-
-const Lista: React.FC<{items: string[]; ok: boolean; dur: number}> = ({items, ok, dur}) => (
-  <div style={{display: 'flex', flexDirection: 'column', gap: 24}}>
-    {items.map((t, i) => (
-      <div key={t} style={{display: 'flex', alignItems: 'center', gap: 24, fontSize: 40, fontWeight: 800}}>
-        <Marca ok={ok} delay={Math.round(((i + 0.6) / (items.length + 0.6)) * dur * 0.8)} />
-        {t}
-      </div>
-    ))}
-  </div>
-);
-
-const Curva: React.FC<{sube: boolean; dur: number}> = ({sube, dur}) => {
-  const f = useCurrentFrame();
-  const p = interpolate(f, [6, dur * 0.8], [0, 1], clamp);
-  const alturas = sube ? [22, 30, 27, 48, 62, 100, 150, 215] : [215, 170, 185, 130, 100, 112, 55, 16];
-  return (
-    <svg width={796} height={250}>
-      {alturas.map((h, i) => {
-        const v = interpolate(p, [i / 10, i / 10 + 0.3], [0, 1], clamp);
-        return (
-          <rect key={i} x={i * 100 + 12} y={240 - h * v} width={72} height={h * v} rx={14} fill={sube ? C.verde : C.rojo} opacity={0.45 + i * 0.07} />
-        );
-      })}
-      <rect x={0} y={242} width={796} height={6} rx={3} fill="#d5dae8" />
-    </svg>
-  );
-};
-
-const Escribiendo: React.FC<{texto: string; dur: number}> = ({texto, dur}) => {
-  const f = useCurrentFrame();
-  const n = Math.floor(interpolate(f, [8, dur * 0.6], [0, texto.length], clamp));
-  return (
-    <span>
-      {texto.slice(0, n)}
-      <span style={{opacity: f % 20 < 10 ? 1 : 0, color: C.azul2}}>|</span>
-    </span>
   );
 };
 
@@ -802,6 +749,7 @@ const Pildora: React.FC<{y: number; texto: string; fondo: string; color?: string
           padding: '22px 46px',
           borderRadius: 100,
           transform: `scale(${p * (1 + onda(f, 30, 0.02))})`,
+          whiteSpace: 'nowrap',
           boxShadow: '0 18px 44px rgba(0,0,0,0.3)',
         }}
       >
@@ -813,7 +761,6 @@ const Pildora: React.FC<{y: number; texto: string; fondo: string; color?: string
 
 /* ──────────────────────────────── Planos ──────────────────────────────── */
 
-type Plano = React.FC<{dur: number}>;
 
 const Monitor: React.FC = () => (
   <g>
@@ -834,273 +781,691 @@ const LateralEscritorio: React.FC<{expr: Expr; ventana?: 'noche' | 'tarde'}> = (
   </Lienzo>
 );
 
-const P1a: Plano = ({dur}) => (
-  <Camara dur={dur} dx={14}>
-    <LateralEscritorio expr="cansado" ventana="tarde" />
-    <Tarjeta y={220} x={90} w={860} titulo="Mi proyecto">
-      <Curva sube={false} dur={dur} />
-    </Tarjeta>
-  </Camara>
-);
-
-const P1b: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.08, 1.01]}>
-    <Lienzo>
-      <FondoNoche />
-      <Frente x={540} y={910} s={0.92} expr="frustrado" pose="cabeza" />
-      <Escritorio y={1370} />
-    </Lienzo>
-    <Tarjeta y={220} titulo="Lo que intenté" giro={-1.5}>
-      <Lista ok={false} dur={dur} items={['Intentos fallidos', 'Malas decisiones', 'Gastos que no volvieron']} />
-    </Tarjeta>
-  </Camara>
-);
-
-const P2a: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.0, 1.14]} origen="50% 46%">
-    <Lienzo>
-      <FondoNoche lampara={false} />
-      <rect width={W} height={H} fill="#06101c" opacity={0.35} />
-      <Frente x={540} y={780} s={1.45} expr="cansado" pose="ojos" />
-    </Lienzo>
-    <Pildora y={310} texto="En cero" fondo={C.rojo} tam={62} />
-  </Camara>
-);
-
-const P2b: Plano = ({dur}) => (
-  <Camara dur={dur} dx={-18}>
-    <Lienzo>
-      <FondoNoche lampara={false} />
-      <Ventana x={140} y={330} w={800} h={800} modo="noche" />
-      <Espalda x={420} y={1040} s={0.92} />
-    </Lienzo>
-    <Tarjeta y={230} x={460} w={500} delay={8} giro={2}>
-      <Burbuja texto="¿Y si me rindo?" mia delay={10} />
-      <Burbuja delay={24} />
-    </Tarjeta>
-  </Camara>
-);
-
-const P3a: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.03, 1.11]}>
-    <Lienzo>
-      <FondoNoche />
-      <circle cx={540} cy={1180} r={380} fill={C.cielo} opacity={0.14} />
-      <Frente x={540} y={830} s={0.95} expr="neutro" pose="telefono" />
-      <Escritorio y={1420} />
-    </Lienzo>
-    <Tarjeta y={250} titulo="Buscar">
-      <div style={{fontSize: 40, fontWeight: 800, background: '#eef1f8', borderRadius: 60, padding: '26px 36px', minHeight: 50}}>
-        <Escribiendo texto="crear videos con IA gratis" dur={dur} />
-      </div>
-    </Tarjeta>
-  </Camara>
-);
-
-const TarjetaGuia: React.FC<{y: number; delay?: number}> = ({y, delay = 4}) => {
+/** Aparece justo en el fotograma indicado (antes ocupa su sitio, pero no se ve) */
+const Aparece: React.FC<{delay: number; style?: React.CSSProperties; children: React.ReactNode}> = ({delay, style, children}) => {
   const f = useCurrentFrame();
+  const p = usePop(delay);
   return (
-    <Tarjeta y={y} x={150} w={780} delay={delay} giro={onda(f, 110, 1.5)}>
-      <div style={{display: 'flex', gap: 32, alignItems: 'center'}}>
-        <svg width={190} height={240} style={{flexShrink: 0}}>
-          <rect width={190} height={240} rx={22} fill={C.azul2} />
-          <rect x={16} width={8} height={240} fill="#fff" opacity={0.35} />
-          <circle cx={105} cy={95} r={48} fill={C.amarillo} />
-          <path d="M92 70 L132 95 L92 120 Z" fill={C.azul} />
-          <rect x={50} y={170} width={110} height={14} rx={7} fill="#fff" />
-          <rect x={65} y={196} width={80} height={14} rx={7} fill="#fff" opacity={0.6} />
-        </svg>
-        <div>
-          <div style={{fontSize: 52, fontWeight: 900, lineHeight: 1.1}}>Guía: videos con IA</div>
-          <div style={{fontSize: 38, fontWeight: 800, color: '#128a4b', marginTop: 18}}>Gratis e ilimitados</div>
-        </div>
-      </div>
-    </Tarjeta>
+    <div style={{...style, opacity: f >= delay ? Math.min(1, p * 1.6) : 0, transform: `translateY(${(1 - p) * 26}px)`}}>
+      {children}
+    </div>
   );
 };
 
-const P3b: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.1, 1.03]}>
-    <Lienzo>
-      <FondoNoche ventana="noche" />
-      <Espalda x={390} y={1060} s={1} />
-      <rect x={640} y={900} width={270} height={470} rx={40} fill="#0d1326" />
-      <rect x={658} y={925} width={234} height={420} rx={22} fill="#dfe8ff" />
-      {[970, 1040, 1110, 1180].map((y, i) => (
-        <rect key={y} x={685} y={y} width={180 - i * 22} height={34} rx={17} fill={i ? '#b7c5ea' : C.azul2} />
-      ))}
-      <circle cx={700} cy={1365} r={52} fill={C.piel} />
-    </Lienzo>
-    <TarjetaGuia y={280} delay={10} />
-  </Camara>
-);
-
-const P4a: Plano = ({dur}) => (
-  <Camara dur={dur} dx={14}>
-    <Lienzo>
-      <FondoDia />
-      <Frente x={540} y={930} s={0.95} expr="neutro" />
-      <Escritorio y={1390} />
-    </Lienzo>
-    <Tarjeta y={230} x={90} w={420} delay={4} giro={-3}>
-      <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, fontSize: 40, fontWeight: 900}}>
-        <Marca ok={false} delay={14} />
-        Magia
-      </div>
-    </Tarjeta>
-    <Tarjeta y={230} x={570} w={420} delay={Math.round(dur * 0.4)} giro={3}>
-      <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, fontSize: 40, fontWeight: 900}}>
-        <Marca ok delay={Math.round(dur * 0.4) + 10} />
-        Paso a paso
-      </div>
-    </Tarjeta>
-  </Camara>
-);
-
-const P4b: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.01, 1.1]}>
-    <Lienzo>
-      <FondoDia />
-      <Frente x={540} y={930} s={0.95} expr="asombro" />
-      <Escritorio y={1390} />
-    </Lienzo>
-    <TarjetaGuia y={260} />
-  </Camara>
-);
-
-const P5a: Plano = ({dur}) => (
-  <Camara dur={dur}>
-    <Lienzo>
-      <FondoPanel />
-    </Lienzo>
-    <Tarjeta y={380} titulo="Desde cero">
-      <Lista ok dur={dur} items={['1. Elegir la idea', '2. Crear las imágenes', '3. Poner la voz', '4. Montar y publicar']} />
-    </Tarjeta>
-  </Camara>
-);
-
-const P5b: Plano = ({dur}) => {
+/** Barras del proyecto: caen (pérdida) o se levantan, empezando en `desde` */
+const Nivel: React.FC<{sube: boolean; desde: number; hasta: number}> = ({sube, desde, hasta}) => {
   const f = useCurrentFrame();
-  const p = interpolate(f, [6, dur - 8], [0, 100], clamp);
+  const llenas = [120, 138, 132, 165, 158, 190, 205, 225];
+  const dur = Math.max(8, hasta - desde);
   return (
-    <Camara dur={dur} z={[1.09, 1.02]}>
+    <svg width={796} height={250}>
+      {llenas.map((h, i) => {
+        const a = desde + (i / 8) * dur * 0.5;
+        const v = interpolate(f, [a, a + dur * 0.5], [0, 1], {...clamp, easing: Easing.inOut(Easing.cubic)});
+        const alto = sube ? interpolate(v, [0, 1], [16, h]) : interpolate(v, [0, 1], [h, 16]);
+        const color = sube ? (v > 0.05 ? C.verde : C.gris) : v > 0.05 ? C.rojo : C.verde;
+        return <rect key={i} x={i * 100 + 12} y={240 - alto} width={72} height={alto} rx={14} fill={color} />;
+      })}
+      <rect x={0} y={242} width={796} height={6} rx={3} fill="#d5dae8" />
+    </svg>
+  );
+};
+
+/** Batería del proyecto (sin cifras): `carga` va de 0 a 5 */
+const Bateria: React.FC<{carga: number; w: number; h: number}> = ({carga, w, h}) => {
+  const f = useCurrentFrame();
+  const color = carga > 3 ? C.verde : carga > 1 ? '#ffb020' : C.rojo;
+  const celda = (w - 30 - 16) / 5;
+  return (
+    <svg width={w} height={h} style={{flexShrink: 0}}>
+      <rect x={4} y={4} width={w - 30} height={h - 8} rx={22} fill="#eef1f8" stroke={carga ? '#c7cfe2' : C.rojo} strokeWidth={8} />
+      <rect x={w - 22} y={h * 0.3} width={20} height={h * 0.4} rx={7} fill={carga ? '#c7cfe2' : C.rojo} />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <rect
+          key={i}
+          x={16 + i * celda}
+          y={17}
+          width={celda - 9}
+          height={h - 34}
+          rx={10}
+          fill={i < carga ? color : '#dfe4f0'}
+          opacity={i < carga && carga === 1 ? 0.6 + 0.4 * Math.abs(Math.sin(f / 5)) : 1}
+        />
+      ))}
+    </svg>
+  );
+};
+
+/** Monedas que se van volando y no regresan (sin símbolos ni cifras) */
+const Monedas: React.FC<{desde: number}> = ({desde}) => {
+  const f = useCurrentFrame();
+  return (
+    <Lienzo>
+      {Array.from({length: 9}).map((_, i) => {
+        const t = interpolate(f - desde - i * 3, [0, 34], [0, 1], clamp);
+        if (t <= 0 || t >= 1) return null;
+        const x = 520 + t * (260 + random(`mx${i}`) * 300);
+        const y = 450 - Math.sin(t * 2.2) * (180 + random(`my${i}`) * 220);
+        return (
+          <g key={i} transform={`translate(${x} ${y}) scale(${Math.abs(Math.cos(t * 9 + i)) * 0.6 + 0.4} 1)`} opacity={1 - t * t}>
+            <circle r={34} fill={C.amarillo} />
+            <circle r={22} fill="none" stroke="#e0a100" strokeWidth={7} />
+          </g>
+        );
+      })}
+    </Lienzo>
+  );
+};
+
+const Resplandor: React.FC<{x: number; y: number; r: number; delay: number; color?: string}> = ({x, y, r, delay, color = C.cielo}) => {
+  const p = usePop(delay);
+  return (
+    <Lienzo>
+      <circle cx={x} cy={y} r={r * p} fill={color} opacity={0.18} />
+      <circle cx={x} cy={y} r={r * 0.65 * p} fill={color} opacity={0.18} />
+    </Lienzo>
+  );
+};
+
+const Chispas: React.FC<{delay: number; y: number}> = ({delay, y}) => {
+  const f = useCurrentFrame();
+  if (f < delay) return null;
+  return (
+    <Lienzo>
+      {Array.from({length: 14}).map((_, i) => {
+        const a = (i / 14) * Math.PI * 2;
+        const d = interpolate(f - delay, [0, 18], [120, 420 + random(`d${i}`) * 120], {...clamp, easing: Easing.out(Easing.cubic)});
+        return (
+          <path
+            key={i}
+            d="M0 -26 L7 -7 L26 0 L7 7 L0 26 L-7 7 L-26 0 L-7 -7 Z"
+            transform={`translate(${540 + Math.cos(a) * d} ${y + Math.sin(a) * d * 0.6}) scale(${0.6 + random(`s${i}`)})`}
+            fill={i % 2 ? C.amarillo : '#fff'}
+            opacity={interpolate(f - delay, [8, 30], [1, 0], clamp)}
+          />
+        );
+      })}
+    </Lienzo>
+  );
+};
+
+const Portada: React.FC<{w: number; h: number; conIA?: boolean}> = ({w, h, conIA = false}) => (
+  <svg width={w} height={h} viewBox="0 0 190 240" style={{flexShrink: 0}}>
+    <rect width={190} height={240} rx={22} fill={C.azul2} />
+    <rect x={16} width={8} height={240} fill="#fff" opacity={0.35} />
+    <circle cx={105} cy={95} r={48} fill={C.amarillo} />
+    {conIA ? (
+      <path d="M92 70 L132 95 L92 120 Z" fill={C.azul} />
+    ) : (
+      <path d="M105 64 L113 86 L137 87 L118 101 L125 124 L105 111 L85 124 L92 101 L73 87 L97 86 Z" fill={C.azul} />
+    )}
+    <rect x={50} y={170} width={110} height={14} rx={7} fill="#fff" />
+    <rect x={65} y={196} width={80} height={14} rx={7} fill="#fff" opacity={0.6} />
+  </svg>
+);
+
+const Sombra: React.FC<{opacidad: number}> = ({opacidad}) => (
+  <rect x={-100} y={-100} width={W + 200} height={H + 200} fill="#06101c" opacity={opacidad} />
+);
+
+/* ──────────────────────────────── Planos ──────────────────────────────── */
+
+type Plano = React.FC<{dur: number}>;
+
+/* 1 · "Lo perdió todo." */
+const Gancho: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const expr = segun<Expr>(f, 'neutro', [at('perdio'), 'asombro'], [at('todo'), 'triste']);
+  const golpe = f >= at('todo') ? onda(f - at('todo'), 5, Math.max(0, 16 - (f - at('todo')) * 1.6)) : 0;
+  return (
+    <Camara dur={dur} dx={14}>
+      <LateralEscritorio expr={expr} ventana="tarde" />
+      <div style={{transform: `translateX(${golpe}px)`}}>
+        <Tarjeta y={220} x={90} w={860} titulo="Mi proyecto" delay={YA}>
+          <Nivel sube={false} desde={at('perdio')} hasta={at('todo') + 8} />
+        </Tarjeta>
+      </div>
+    </Camara>
+  );
+};
+
+/* 2a · "Intentos fallidos, malas decisiones y gastos que nunca volvieron..." */
+const Fila: React.FC<{entra: number; marca: number; children: React.ReactNode}> = ({entra, marca, children}) => (
+  <Aparece delay={entra} style={{display: 'flex', alignItems: 'center', gap: 24, fontSize: 40, fontWeight: 800, minHeight: 56}}>
+    <Marca ok={false} delay={marca} />
+    {children}
+  </Aparece>
+);
+
+const Caida: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const carga = segun(f, 5, [at('fallidos'), 4], [at('decisiones'), 3], [at('gastos'), 2], [at('volvieron'), 1]);
+  const expr = segun<Expr>(f, 'neutro', [at('fallidos'), 'triste'], [at('malas'), 'duda'], [at('gastos'), 'frustrado']);
+  return (
+    <Camara dur={dur} z={[1.06, 1.0]}>
+      <Lienzo>
+        <FondoNoche />
+        <Frente x={540} y={975} s={0.9} expr={expr} pose={f >= at('malas') ? 'cabeza' : 'reposo'} />
+        <Escritorio y={1420} />
+      </Lienzo>
+      <Tarjeta y={170} titulo="Lo que pasó" giro={-1} delay={at('intentos')}>
+        <div style={{display: 'flex', flexDirection: 'column', gap: 22}}>
+          <Fila entra={at('intentos')} marca={at('fallidos')}>Intentos fallidos</Fila>
+          <Fila entra={at('malas')} marca={at('decisiones')}>Malas decisiones</Fila>
+          <Fila entra={at('gastos')} marca={at('volvieron')}>
+            <span>Gastos</span>
+            <Aparece delay={at('nunca')}>sin retorno</Aparece>
+          </Fila>
+        </div>
+      </Tarjeta>
+      <Tarjeta y={600} x={230} w={620} delay={at('intentos')}>
+        <div style={{display: 'flex', justifyContent: 'center', margin: -10}}>
+          <Bateria carga={carga} w={500} h={92} />
+        </div>
+      </Tarjeta>
+      <Monedas desde={at('gastos')} />
+    </Camara>
+  );
+};
+
+/* 2b · "...lo dejaron en cero." */
+const EnCero: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const vacio = f >= at('cero');
+  return (
+    <Camara dur={dur} z={[1.0, 1.09]}>
       <Lienzo>
         <FondoNoche lampara={false} />
-        <rect x={150} y={640} width={780} height={600} rx={30} fill="#222a3d" />
-        <Timeline x={174} y={664} w={732} h={552} />
-        <Escritorio y={1370} />
-        <Espalda x={300} y={1220} s={0.85} />
+        <Sombra opacidad={vacio ? 0.4 : 0.2} />
+        <Frente x={540} y={1000} s={1} expr={vacio ? 'cansado' : 'triste'} pose={vacio ? 'ojos' : 'reposo'} />
       </Lienzo>
-      <Tarjeta y={280}>
-        <div style={{fontSize: 42, fontWeight: 900, marginBottom: 22}}>{p < 100 ? 'Creando tu video…' : '¡Video listo!'}</div>
-        <div style={{height: 38, borderRadius: 19, background: '#e4e8f2', overflow: 'hidden'}}>
-          <div style={{height: '100%', width: `${p}%`, background: C.verde, borderRadius: 19}} />
+      <Tarjeta y={230} x={140} w={800} titulo="Mi proyecto" delay={YA}>
+        <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18}}>
+          <Bateria carga={vacio ? 0 : 1} w={660} h={170} />
+          <Aparece delay={at('cero')} style={{fontSize: 96, fontWeight: 900, color: C.rojo, lineHeight: 1.1}}>
+            EN CERO
+          </Aparece>
         </div>
       </Tarjeta>
     </Camara>
   );
 };
 
-const P6a: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.0, 1.06]}>
-    <Lienzo>
-      <FondoPanel />
-    </Lienzo>
-    <div style={{position: 'absolute', left: 140, top: 360, width: 800, display: 'flex', flexWrap: 'wrap', gap: 34}}>
-      {[0, 1, 2, 3, 4, 5].map((i) => (
-        <MiniReel key={i} i={i} delay={3 + Math.round((i * dur * 0.6) / 6)} />
-      ))}
-    </div>
-    <Pildora y={1040} texto="Video tras video" fondo={C.amarillo} color={C.tinta} delay={14} />
-  </Camara>
-);
-
-const P6b: Plano = ({dur}) => (
-  <Camara dur={dur} dx={-14}>
-    <LateralEscritorio expr="confiado" />
-    <Tarjeta y={260} x={170} w={740} titulo="Publicados">
-      <Lista ok dur={dur} items={['Video nuevo', 'Otro más', 'Sin gastar de más']} />
-    </Tarjeta>
-  </Camara>
-);
-
-const P7a: Plano = ({dur}) => (
-  <Camara dur={dur}>
-    <Lienzo>
-      <FondoPanel />
-    </Lienzo>
-    <Tarjeta y={330} titulo="Vistas">
-      <Curva sube dur={dur} />
-    </Tarjeta>
-    <Tarjeta y={800} x={180} w={720} delay={Math.round(dur * 0.35)} giro={-2}>
-      <div style={{display: 'flex', alignItems: 'center', gap: 24, fontSize: 40, fontWeight: 800}}>
-        <Marca ok delay={Math.round(dur * 0.35) + 8} />
-        Tu video está creciendo
-      </div>
-    </Tarjeta>
-  </Camara>
-);
-
-const P7b: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.02, 1.12]}>
-    <Lienzo>
-      <FondoDia />
-      <Frente x={540} y={890} s={0.98} expr="confiado" pose="celebrar" />
-      <Escritorio y={1390} />
-    </Lienzo>
-    <Corazones />
-    <Pildora y={310} texto="Proyecto en marcha" fondo="#128a4b" tam={52} />
-  </Camara>
-);
-
-const P8a: Plano = ({dur}) => (
-  <Camara dur={dur}>
-    <Lienzo>
-      <FondoDia />
-      <Frente x={540} y={930} s={0.95} expr="confiado" pose="senalar" />
-      <Escritorio y={1400} />
-    </Lienzo>
-    <Tarjeta y={240} titulo="Comentarios">
-      <Burbuja texto="¿Cómo lo hiciste?" delay={6} />
-      <div style={{marginTop: 26, border: `5px solid ${C.azul2}`, borderRadius: 60, padding: '22px 36px', fontSize: 52, fontWeight: 900}}>
-        <Escribiendo texto="GUÍA" dur={Math.min(dur, 60)} />
-      </div>
-    </Tarjeta>
-  </Camara>
-);
-
-const P8b: Plano = ({dur}) => (
-  <Camara dur={dur} z={[1.0, 1.05]}>
-    <Lienzo>
-      <FondoPanel />
-      <Frente x={540} y={910} s={0.86} expr="confiado" pose="celebrar" />
-    </Lienzo>
-    <Pildora y={230} texto="Comenta GUÍA" fondo={C.amarillo} color={C.tinta} tam={82} delay={2} />
-    <Pildora y={420} texto="o entra al enlace de mi perfil" fondo="#fff" color={C.tinta} tam={42} delay={10} />
-    <Pildora y={560} texto="Empieza hoy" fondo="#128a4b" tam={52} delay={18} />
-  </Camara>
-);
-
-/** Planos de cada una de las 8 escenas: [componente, peso de duración] */
-const ESCENAS: [Plano, number][][] = [
-  [[P1a, 1], [P1b, 1]],
-  [[P2a, 1], [P2b, 1]],
-  [[P3a, 1], [P3b, 1]],
-  [[P4a, 1], [P4b, 1]],
-  [[P5a, 1.3], [P5b, 1]],
-  [[P6a, 1], [P6b, 1]],
-  [[P7a, 1], [P7b, 1]],
-  [[P8a, 1], [P8b, 1.2]],
-];
-
-/** En planos largos cambia a un encuadre más cerrado a mitad del plano */
-const Encuadre: React.FC<{dur: number; children: React.ReactNode}> = ({dur, children}) => {
+/* 3a · "Frustrado y sin saber qué hacer..." */
+const Duda: Plano = ({dur}) => {
   const f = useCurrentFrame();
-  const cerrado = dur > 3.5 * FPS && f >= dur / 2;
+  const at = useAt();
+  const expr = segun<Expr>(f, 'frustrado', [at('sin'), 'duda'], [at('hacer'), 'triste']);
+  const preguntas: [number, number, number, number][] = [
+    [at('sin'), 150, 520, -14],
+    [at('saber'), 930, 450, 12],
+    [at('que'), 170, 960, 10],
+    [at('hacer'), 910, 900, -10],
+  ];
   return (
-    <AbsoluteFill style={{transform: cerrado ? 'scale(1.12)' : 'none', transformOrigin: '50% 38%'}}>{children}</AbsoluteFill>
+    <Camara dur={dur} z={[1.0, 1.1]} origen="50% 44%">
+      <Lienzo>
+        <FondoNoche lampara={false} />
+        <Sombra opacidad={0.3} />
+        <Frente x={540} y={850} s={1.35} expr={expr} pose={f >= at('hacer') ? 'cabeza' : 'reposo'} />
+      </Lienzo>
+      {preguntas.map(([delay, x, y, giro]) => (
+        <Aparece key={x} delay={delay} style={{position: 'absolute', left: x - 50, top: y, width: 100, textAlign: 'center'}}>
+          <div style={{fontFamily: FUENTE, fontWeight: 900, fontSize: 150, color: C.amarillo, transform: `rotate(${giro + onda(f, 40, 6)}deg)`}}>?</div>
+        </Aparece>
+      ))}
+      <Pildora y={260} texto="Frustrado" fondo={C.rojo} tam={62} delay={at('frustrado')} />
+    </Camara>
   );
 };
+
+/* 3b · "...pensó en rendirse." */
+const Rendirse: Plano = ({dur}) => {
+  const at = useAt();
+  return (
+    <Camara dur={dur} dx={-18}>
+      <Lienzo>
+        <FondoNoche lampara={false} />
+        <Ventana x={140} y={330} w={800} h={800} modo="noche" />
+        <Espalda x={420} y={1040} s={0.92} />
+      </Lienzo>
+      <Tarjeta y={220} x={420} w={540} delay={at('penso')} giro={2}>
+        <Burbuja delay={at('penso')} />
+        <Burbuja texto="¿Me rindo?" mia delay={at('rendirse')} />
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 4a · "Hasta que una noche, navegando en su teléfono..." */
+const Noche: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const conTelefono = f >= at('navegando');
+  const zoom = interpolate(f, [at('telefono'), at('telefono') + 20], [1, 1.14], clamp);
+  return (
+    <Camara dur={dur} z={[1.02, 1.07]}>
+      <AbsoluteFill style={{transform: `scale(${zoom})`, transformOrigin: '50% 62%'}}>
+        <Lienzo>
+          <FondoNoche />
+        </Lienzo>
+        <Resplandor x={540} y={1160} r={420} delay={at('navegando')} />
+        <Lienzo>
+          <Frente x={540} y={850} s={0.95} expr={conTelefono ? 'neutro' : 'cansado'} pose={conTelefono ? 'telefono' : 'reposo'} />
+          <Escritorio y={1420} />
+        </Lienzo>
+      </AbsoluteFill>
+      <Pildora y={240} texto="Una noche…" fondo={C.azul2} delay={at('noche')} />
+    </Camara>
+  );
+};
+
+/* 4b · "...encontró una guía diferente." (vista en primera persona) */
+const Hallazgo: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const desliza = Math.min(f, at('guia')) * 11;
+  return (
+    <Camara dur={dur} z={[1.0, 1.07]}>
+      <Lienzo>
+        <FondoNoche />
+        <Sombra opacidad={0.45} />
+      </Lienzo>
+      <Resplandor x={540} y={700} r={600} delay={at('diferente')} color={C.amarillo} />
+      <Lienzo>
+        <defs>
+          <clipPath id="pantalla">
+            <rect x={268} y={218} width={544} height={944} rx={48} />
+          </clipPath>
+        </defs>
+        <rect x={240} y={190} width={600} height={1000} rx={72} fill="#0d1326" />
+        <rect x={268} y={218} width={544} height={944} rx={48} fill="#dfe8ff" />
+        <g clipPath="url(#pantalla)">
+          {Array.from({length: 12}).map((_, i) => {
+            const y = 260 + i * 250 - desliza;
+            return (
+              <g key={i}>
+                <rect x={300} y={y} width={480} height={170} rx={26} fill="#fff" />
+                <circle cx={360} cy={y + 85} r={38} fill="#b7c5ea" />
+                <rect x={420} y={y + 52} width={300} height={24} rx={12} fill="#b7c5ea" />
+                <rect x={420} y={y + 98} width={220} height={24} rx={12} fill="#d3dcf5" />
+              </g>
+            );
+          })}
+        </g>
+        <rect x={440} y={236} width={200} height={32} rx={16} fill="#0d1326" />
+        <path d="M 150 1920 C 150 1500 170 1160 262 1080 C 330 1060 350 1170 330 1300 L 380 1920 Z" fill={C.piel} />
+        <path d="M 930 1920 C 930 1500 910 1060 818 980 C 750 960 730 1070 750 1200 L 700 1920 Z" fill={C.piel} />
+      </Lienzo>
+      <Tarjeta y={420} x={300} w={480} delay={at('guia')} giro={onda(f, 110, 1.5)}>
+        <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24}}>
+          <Portada w={260} h={328} />
+          <div style={{fontSize: 56, fontWeight: 900}}>Una guía</div>
+        </div>
+      </Tarjeta>
+      <Pildora y={1010} texto="Diferente" fondo={C.amarillo} color={C.tinta} tam={60} delay={at('diferente')} />
+    </Camara>
+  );
+};
+
+/* 5a · "No le prometía magia..." */
+const SinMagia: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const expr = segun<Expr>(f, 'neutro', [at('prometia'), 'duda']);
+  return (
+    <Camara dur={dur} dx={14}>
+      <Lienzo>
+        <FondoDia />
+        <Frente x={540} y={940} s={0.95} expr={expr} />
+        <Escritorio y={1390} />
+      </Lienzo>
+      <Tarjeta y={230} x={300} w={480} delay={at('magia')} giro={-3}>
+        <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, fontSize: 56, fontWeight: 900}}>
+          <svg width={180} height={150}>
+            <path d="M25 135 L125 35" stroke={C.tinta} strokeWidth={18} strokeLinecap="round" />
+            <path d="M136 4 l9 22 l23 9 l-23 9 l-9 22 l-9 -22 l-23 -9 l23 -9 Z" fill={C.amarillo} />
+          </svg>
+          Magia
+          <Marca ok={false} delay={at('magia') + 3} />
+        </div>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 5b · "...le enseñaba a crear videos con inteligencia artificial" */
+const CrearIA: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const expr = segun<Expr>(f, 'neutro', [at('crear'), 'confiado'], [at('inteligencia'), 'asombro']);
+  return (
+    <Camara dur={dur} z={[1.01, 1.07]}>
+      <Lienzo>
+        <FondoPanel />
+        <Frente x={540} y={1000} s={0.88} expr={expr} />
+      </Lienzo>
+      <Tarjeta y={200} titulo="Crear videos" delay={at('crear')}>
+        <svg width={796} height={270} style={{borderRadius: 22}}>
+          <Timeline x={0} y={0} w={796} h={270} />
+        </svg>
+        <Aparece delay={at('inteligencia')} style={{marginTop: 22, textAlign: 'center', fontSize: 44, fontWeight: 900, color: C.azul2}}>
+          con Inteligencia Artificial
+        </Aparece>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 5c · "completamente gratis e ilimitados." */
+const Gratis: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const expr = segun<Expr>(f, 'duda', [at('gratis'), 'asombro'], [at('ilimitados'), 'confiado']);
+  const infinito = usePop(at('ilimitados'));
+  return (
+    <Camara dur={dur} z={[1.0, 1.08]}>
+      <Lienzo>
+        <FondoPanel />
+        <Frente x={540} y={1030} s={0.84} expr={expr} pose={f >= at('ilimitados') ? 'celebrar' : 'reposo'} />
+      </Lienzo>
+      <Chispas delay={at('gratis')} y={330} />
+      <Pildora y={240} texto="GRATIS" fondo="#128a4b" tam={130} delay={at('gratis')} />
+      <Pildora y={500} texto="E ILIMITADOS" fondo={C.amarillo} color={C.tinta} tam={78} delay={at('ilimitados')} />
+      <Lienzo>
+        <g transform={`translate(540 705) scale(${infinito})`}>
+          <path d="M0 0 C40 -60 120 -60 120 0 C120 60 40 60 0 0 C-40 -60 -120 -60 -120 0 C-120 60 -40 60 0 0 Z" stroke="#fff" strokeWidth={24} fill="none" />
+        </g>
+      </Lienzo>
+    </Camara>
+  );
+};
+
+/* 6a · "Decidió conseguirla..." */
+const Decide: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const lista = f >= at('conseguirla') + 6;
+  const pulsa = usePop(at('conseguirla'));
+  return (
+    <Camara dur={dur} z={[1.07, 1.01]}>
+      <Lienzo>
+        <FondoNoche />
+        <Frente x={540} y={960} s={0.93} expr={f >= at('conseguirla') ? 'confiado' : 'decidido'} />
+        <Escritorio y={1420} />
+      </Lienzo>
+      <Tarjeta y={210} x={150} w={780} delay={at('decidio')}>
+        <div style={{display: 'flex', gap: 32, alignItems: 'center'}}>
+          <Portada w={190} h={240} conIA />
+          <div style={{fontSize: 52, fontWeight: 900, lineHeight: 1.15}}>Guía: videos con IA</div>
+        </div>
+        <div
+          style={{
+            marginTop: 28,
+            padding: '24px 0',
+            borderRadius: 60,
+            textAlign: 'center',
+            fontSize: 44,
+            fontWeight: 900,
+            color: '#fff',
+            background: lista ? '#128a4b' : C.azul2,
+            transform: `scale(${f >= at('conseguirla') ? 0.9 + pulsa * 0.1 : 1})`,
+          }}
+        >
+          {lista ? '✓ Conseguida' : 'Conseguir'}
+        </div>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 6b · "...aplicó el paso a paso desde cero" */
+const PasoAPaso: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const avance = interpolate(f, [at('cero2'), at('empezo')], [0, 100], clamp);
+  return (
+    <Camara dur={dur} z={[1.0, 1.06]}>
+      <Lienzo>
+        <FondoPanel />
+        <Espalda x={540} y={1200} s={0.72} />
+      </Lienzo>
+      <Tarjeta y={260} titulo="Paso a paso" delay={at('paso1')}>
+        <div style={{display: 'flex', flexDirection: 'column', gap: 26}}>
+          {(['paso1', 'paso2', 'paso3'] as const).map((a, i) => (
+            <Aparece key={a} delay={at(a)} style={{display: 'flex', alignItems: 'center', gap: 24, fontSize: 40, fontWeight: 900}}>
+              <Marca ok delay={at(a) + 4} />
+              Paso {i + 1}
+              <div style={{flex: 1, height: 22, borderRadius: 11, background: '#e4e8f2'}} />
+            </Aparece>
+          ))}
+          <Aparece delay={at('desde')}>
+            <div style={{fontSize: 38, fontWeight: 800, marginBottom: 14}}>Desde cero</div>
+            <div style={{height: 34, borderRadius: 17, background: '#e4e8f2', overflow: 'hidden'}}>
+              <div style={{height: '100%', width: `${avance}%`, background: C.verde, borderRadius: 17}} />
+            </div>
+          </Aparece>
+        </div>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 6c · "y empezó a sacar video tras video" */
+const VideoTrasVideo: Plano = ({dur}) => {
+  const at = useAt();
+  const entradas = [at('sacar'), at('video1'), at('tras'), at('video2'), at('video2') + 5, at('video2') + 10];
+  return (
+    <Camara dur={dur} z={[1.0, 1.06]}>
+      <Lienzo>
+        <FondoPanel />
+        <Frente x={540} y={1150} s={0.68} expr="confiado" />
+      </Lienzo>
+      <div style={{position: 'absolute', left: 140, top: 220, width: 800, display: 'flex', flexWrap: 'wrap', gap: 34}}>
+        {entradas.map((delay, i) => (
+          <MiniReel key={i} i={i} delay={delay} />
+        ))}
+      </div>
+      <Pildora y={850} texto="Video tras video" fondo={C.amarillo} color={C.tinta} delay={at('video2')} />
+    </Camara>
+  );
+};
+
+/* 6d · "sin gastar de más." */
+const SinGastar: Plano = ({dur}) => {
+  const at = useAt();
+  return (
+    <Camara dur={dur} dx={-14}>
+      <LateralEscritorio expr="confiado" />
+      <Tarjeta y={280} x={140} w={800} delay={at('sinGastar')}>
+        <div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 28, fontSize: 52, fontWeight: 900}}>
+          <Marca ok delay={at('gastar')} />
+          Sin gastar de más
+        </div>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 7a · "En pocos días ya estaba ganando vistas," */
+const Vistas: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const expr = segun<Expr>(f, 'neutro', [at('dias'), 'confiado'], [at('vistas'), 'asombro']);
+  const dias = Math.floor(interpolate(f, [at('dias'), at('dias') + 20], [1, 7], clamp));
+  return (
+    <Camara dur={dur} z={[1.02, 1.08]}>
+      <Lienzo>
+        <FondoPanel />
+        <Frente x={540} y={1130} s={0.75} expr={expr} />
+      </Lienzo>
+      <Tarjeta y={180} x={140} w={800} titulo="Pocos días" delay={at('pocos')}>
+        <div style={{display: 'flex', justifyContent: 'space-between'}}>
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} style={{width: 88, height: 88, borderRadius: 20, background: f >= at('dias') && i < dias ? C.azul2 : '#e4e8f2'}} />
+          ))}
+        </div>
+      </Tarjeta>
+      <Tarjeta y={490} titulo="Vistas" delay={at('vistas')}>
+        <Nivel sube desde={at('vistas')} hasta={at('recuperando')} />
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 7b · "recuperando el terreno" */
+const Recupera: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const carga = Math.floor(interpolate(f, [at('recuperando'), at('terreno') + 14], [0, 5], clamp));
+  return (
+    <Camara dur={dur} dx={14}>
+      <LateralEscritorio expr="confiado" ventana="tarde" />
+      <Tarjeta y={250} x={140} w={800} titulo="Recuperando terreno" delay={at('recuperando')}>
+        <div style={{display: 'flex', justifyContent: 'center'}}>
+          <Bateria carga={carga} w={640} h={150} />
+        </div>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 7c · "y levantando su proyecto." */
+const Levanta: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  return (
+    <Camara dur={dur} z={[1.02, 1.1]}>
+      <Lienzo>
+        <FondoDia />
+        <Frente x={540} y={980} s={0.92} expr="confiado" pose={f >= at('proyecto') ? 'celebrar' : 'reposo'} />
+        <Escritorio y={1420} />
+      </Lienzo>
+      {f >= at('proyecto') && <Corazones />}
+      <Tarjeta y={200} titulo={f >= at('proyecto') ? 'Su proyecto' : 'Levantando…'} delay={at('levantando')}>
+        <Nivel sube desde={at('levantando')} hasta={at('proyecto') + 10} />
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 8a · "Si tú tampoco quieres seguir perdiendo tiempo ni dinero," */
+const TiempoDinero: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const expr = segun<Expr>(f, 'neutro', [at('tiempo'), 'duda'], [at('dinero'), 'decidido']);
+  const icono: React.CSSProperties = {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18, fontSize: 48, fontWeight: 900};
+  return (
+    <Camara dur={dur} z={[1.0, 1.08]}>
+      <Lienzo>
+        <FondoNoche />
+        <Frente x={540} y={940} s={0.95} expr={expr} pose="senalar" />
+        <Escritorio y={1420} />
+      </Lienzo>
+      <Tarjeta y={230} x={90} w={420} delay={at('tiempo')} giro={-3}>
+        <div style={icono}>
+          <svg width={150} height={150}>
+            <circle cx={75} cy={75} r={66} fill="#eef1f8" stroke={C.azul2} strokeWidth={12} />
+            <path d="M75 75 V34" stroke={C.tinta} strokeWidth={11} strokeLinecap="round" transform={`rotate(${f * 9} 75 75)`} />
+            <path d="M75 75 H104" stroke={C.tinta} strokeWidth={11} strokeLinecap="round" />
+          </svg>
+          Tiempo
+        </div>
+      </Tarjeta>
+      <Tarjeta y={230} x={570} w={420} delay={at('dinero')} giro={3}>
+        <div style={icono}>
+          <svg width={150} height={150}>
+            <circle cx={75} cy={75} r={68} fill={C.amarillo} />
+            <circle cx={75} cy={75} r={46} fill="none" stroke="#e0a100" strokeWidth={12} />
+          </svg>
+          Dinero
+        </div>
+      </Tarjeta>
+    </Camara>
+  );
+};
+
+/* 8b · "comenta la palabra guía" */
+const Comenta: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const escrito = 'GUÍA'.slice(0, Math.max(0, Math.floor((f - at('palabraGuia')) / 2) + 1));
+  return (
+    <Camara dur={dur} z={[1.0, 1.05]}>
+      <Lienzo>
+        <FondoDia />
+        <Frente x={540} y={960} s={0.93} expr="confiado" pose="senalar" />
+        <Escritorio y={1420} />
+      </Lienzo>
+      <Tarjeta y={210} titulo="Comentarios" delay={at('comenta')}>
+        <div style={{border: `5px solid ${C.azul2}`, borderRadius: 60, padding: '22px 36px', fontSize: 52, fontWeight: 900, minHeight: 66}}>
+          {escrito}
+          <span style={{opacity: f % 20 < 10 ? 1 : 0, color: C.azul2}}>|</span>
+        </div>
+      </Tarjeta>
+      <Pildora y={550} texto="Comenta GUÍA" fondo={C.amarillo} color={C.tinta} tam={76} delay={at('palabraGuia')} />
+    </Camara>
+  );
+};
+
+/* 8c · "o entra al enlace de mi perfil y empieza hoy mismo." */
+const Enlace: Plano = ({dur}) => {
+  const f = useCurrentFrame();
+  const at = useAt();
+  const pulso = f >= at('perfil') ? 1 + Math.abs(onda(f - at('perfil'), 36, 0.05)) : 1;
+  return (
+    <Camara dur={dur} z={[1.0, 1.04]}>
+      <Lienzo>
+        <FondoPanel />
+        <Frente x={540} y={1180} s={0.64} expr="confiado" />
+      </Lienzo>
+      <Pildora y={200} texto="Comenta GUÍA" fondo={C.amarillo} color={C.tinta} tam={70} delay={YA} />
+      <Tarjeta y={390} x={190} w={700} delay={at('oEntra')}>
+        <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22}}>
+          <svg width={130} height={130}>
+            <circle cx={65} cy={65} r={64} fill="#e4e8f2" />
+            <circle cx={65} cy={50} r={24} fill={C.azul2} />
+            <path d="M22 110 Q 65 60 108 110 Q 65 142 22 110 Z" fill={C.azul2} />
+          </svg>
+          <Aparece delay={at('enlace')}>
+            <div style={{transform: `scale(${pulso})`, background: C.azul2, color: '#fff', borderRadius: 60, padding: '22px 44px', fontSize: 40, fontWeight: 900}}>
+              Enlace en mi perfil
+            </div>
+          </Aparece>
+        </div>
+      </Tarjeta>
+      <Chispas delay={at('empieza')} y={830} />
+      <Pildora y={790} texto="Empieza hoy mismo" fondo="#128a4b" tam={60} delay={at('empieza')} />
+    </Camara>
+  );
+};
+
+/** [palabra con la que entra el plano, componente] en orden del guion */
+const PLANOS: [Ancla, Plano][] = [
+  ['lo', Gancho],
+  ['intentos', Caida],
+  ['dejaron', EnCero],
+  ['frustrado', Duda],
+  ['penso', Rendirse],
+  ['hasta', Noche],
+  ['encontro', Hallazgo],
+  ['no', SinMagia],
+  ['ensenaba', CrearIA],
+  ['completamente', Gratis],
+  ['decidio', Decide],
+  ['aplico', PasoAPaso],
+  ['empezo', VideoTrasVideo],
+  ['sinGastar', SinGastar],
+  ['enPocos', Vistas],
+  ['recuperando', Recupera],
+  ['levantando', Levanta],
+  ['si', TiempoDinero],
+  ['comenta', Comenta],
+  ['oEntra', Enlace],
+];
 
 /* ─────────────────────────────── Subtítulos ─────────────────────────────── */
 
@@ -1111,6 +1476,9 @@ const colorClave = (w: Palabra): string | null => {
   if (/^(ia|paso|hoy|comenta|perfil|enlace|empie)/.test(t) || w.highlight) return C.amarillo;
   return null;
 };
+
+// 0 = cada palabra aparece al decirse. Pon 0.55 para ver atenuadas las que vienen.
+const PROXIMAS = 0;
 
 const Subtitulos: React.FC<{paginas: Pagina[]}> = ({paginas}) => {
   const frame = useCurrentFrame();
@@ -1150,7 +1518,7 @@ const Subtitulos: React.FC<{paginas: Pagina[]}> = ({paginas}) => {
             style={{
               display: 'inline-block',
               color: dicha ? color ?? '#fff' : '#fff',
-              opacity: dicha ? 1 : 0.55,
+              opacity: dicha ? 1 : PROXIMAS,
               transform: `scale(${activa ? 1.1 : 1})`,
               WebkitTextStroke: '12px #101626',
               paintOrder: 'stroke fill',
@@ -1177,48 +1545,51 @@ const Efecto: React.FC<{tipo: string; desde: number; volumen: number}> = ({tipo,
     </Sequence>
   ) : null;
 
+/** Palabras en las que algo aparece o se marca (para el "pop") */
+const POPS: Ancla[] = [
+  'fallidos', 'decisiones', 'volvieron', 'cero', 'rendirse', 'guia', 'magia', 'gratis', 'ilimitados',
+  'conseguirla', 'paso1', 'paso2', 'paso3', 'video1', 'tras', 'video2', 'vistas', 'proyecto',
+  'tiempo', 'dinero', 'palabraGuia', 'enlace',
+];
+
 const ReelVideo: React.FC<Props> = ({datos}) => {
   const frame = useCurrentFrame();
   const {durationInFrames} = useVideoConfig();
-  const inicios = datos.escenas.length === 8 ? datos.escenas : [0, 0.13, 0.25, 0.37, 0.48, 0.62, 0.74, 0.86].map((p) => p * datos.duracion);
+  if (!datos) return null;
+  const {marcas, paginas} = datos;
 
-  const planos: {Comp: Plano; desde: number; dur: number}[] = [];
-  ESCENAS.forEach((lista, i) => {
-    const ini = Math.round(inicios[i] * FPS);
-    const fin = i < 7 ? Math.round(inicios[i + 1] * FPS) : durationInFrames;
-    const total = lista.reduce((a, [, p]) => a + p, 0);
-    let acumulado = 0;
-    lista.forEach(([Comp, peso]) => {
-      const desde = ini + Math.round(((fin - ini) * acumulado) / total);
-      acumulado += peso;
-      const hasta = ini + Math.round(((fin - ini) * acumulado) / total);
-      planos.push({Comp, desde, dur: Math.max(1, hasta - desde)});
-    });
-  });
+  // El corte entra como mucho 0,1 s antes de su palabra y nunca pisa la anterior
+  const cortes = PLANOS.map(([a], i) =>
+    i === 0 ? 0 : Math.round(Math.max(marcas[a].t - 0.1, Math.min(marcas[a].finAnterior, marcas[a].t)) * FPS),
+  );
 
   return (
     <AbsoluteFill style={{backgroundColor: C.noche2, overflow: 'hidden'}}>
-      {planos.map(({Comp, desde, dur}, i) => (
-        <Sequence key={i} from={desde} durationInFrames={dur}>
-          <Encuadre dur={dur}>
-            <Comp dur={dur} />
-          </Encuadre>
-        </Sequence>
-      ))}
+      {PLANOS.map(([a, Comp], i) => {
+        const desde = cortes[i];
+        const dur = Math.max(1, (cortes[i + 1] ?? durationInFrames) - desde);
+        return (
+          <Sequence key={a} from={desde} durationInFrames={dur}>
+            <Reloj.Provider value={{marcas, desde}}>
+              <Comp dur={dur} />
+            </Reloj.Provider>
+          </Sequence>
+        );
+      })}
 
-      <Subtitulos paginas={datos.paginas} />
+      <Subtitulos paginas={paginas} />
 
       {/* Barra de avance */}
       <div style={{position: 'absolute', left: 0, top: 0, height: 12, width: `${(frame / durationInFrames) * 100}%`, background: C.amarillo}} />
 
       <Audio src={staticFile('voz.wav')} />
-      {planos.slice(1).map(({desde}, i) => (
-        <Efecto key={`c${i}`} tipo="corte" desde={desde} volumen={0.22} />
+      {cortes.slice(1).map((desde) => (
+        <Efecto key={`c${desde}`} tipo="corte" desde={desde} volumen={0.22} />
       ))}
-      {planos.map(({desde}, i) => (
-        <Efecto key={`p${i}`} tipo="pop" desde={desde + 5} volumen={0.18} />
+      {POPS.map((a) => (
+        <Efecto key={a} tipo="pop" desde={Math.ceil(marcas[a].t * FPS)} volumen={0.18} />
       ))}
-      <Efecto tipo="final" desde={planos[planos.length - 1].desde} volumen={0.35} />
+      <Efecto tipo="final" desde={Math.ceil(marcas.empieza.t * FPS)} volumen={0.35} />
     </AbsoluteFill>
   );
 };
@@ -1231,7 +1602,7 @@ const Root: React.FC = () => (
     height={H}
     fps={FPS}
     durationInFrames={48 * FPS}
-    defaultProps={{datos: VACIO}}
+    defaultProps={{datos: null}}
     calculateMetadata={calcularMetadata}
   />
 );
