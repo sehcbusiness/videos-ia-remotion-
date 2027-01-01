@@ -55,80 +55,53 @@ if (typeof document !== 'undefined') {
 }
 
 /* ───────────────────────── GUION Y ANCLAS ─────────────────────────
- * Cada ancla es una lista de frases alternativas (de más a menos específica).
- * Se comparan sin acentos, mayúsculas ni puntuación. Los tiempos salen SIEMPRE
- * de public/captions.json; aquí no hay ningún segundo escrito a mano.
+ * Un plano por frase. `inicio` y `pops` son frases alternativas que se buscan en
+ * public/captions.json; no hay ningún segundo escrito a mano.
+ * Si el inicio de un plano no aparece, se salta y sigue el anterior.
  */
-type IdEscena = 'gancho' | 'puedes' | 'cara' | 'formatos' | 'ventas' | 'contraste' | 'cierre';
+type Transicion = 'der' | 'izq' | 'abajo' | 'zoom' | 'alejar';
+type DefPlano = {id: string; cap: number; tr: Transicion; inicio: string[]; pops?: Record<string, string[]>};
 
-const GUION: Record<IdEscena, {inicio: string[]; pops: Record<string, string[]>}> = {
-	gancho: {
-		inicio: [], // arranca en el frame 0
-		pops: {
-			gratis: ['gratis'],
-			cien: ['cien por ciento', '100 por ciento', 'por ciento'],
-			suscripciones: ['sin suscripciones', 'suscripciones'],
-			cursos: ['sin cursos', 'cursos'],
-		},
-	},
-	puedes: {
-		inicio: ['y lo mejor', 'lo mejor', 'tu tambien puedes', 'tambien puedes'],
-		pops: {
-			hoy: ['hoy mismo', 'hoy'],
-			ia: ['inteligencia artificial', 'inteligencia', 'artificial', 'ia'],
-			herramientas: ['herramientas gratuitas', 'herramientas', 'gratuitas'],
-		},
-	},
-	cara: {
-		inicio: ['no quieres mostrar', 'quieres mostrar', 'mostrar tu cara', 'tu cara'],
-		pops: {
-			sinCara: ['tu cara', 'cara'],
-			sinVoz: ['tu voz', 'no te gusta'],
-			vozIA: ['usa una', 'una de ia', 'de ia'],
-		},
-	},
-	formatos: {
-		inicio: ['animaciones', 'subtitulos dinamicos', 'videos brutales'],
-		pops: {
-			brutales: ['videos brutales', 'brutales'],
-			subtitulos: ['subtitulos'],
-			historias: ['historias'],
-			datos: ['datos curiosos', 'curiosos'],
-			producto: ['promocionar', 'tu vendes', 'vendes'],
-		},
-	},
-	ventas: {
-		inicio: ['y mira lo que', 'mira lo que', 'pasa con tus ventas', 'tus ventas'],
-		pops: {
-			arriba: ['para arriba', 'arriba'],
-			virales: ['rompiendo las redes', 'rompiendo', 'redes'],
-		},
-	},
-	contraste: {
-		inicio: ['afuera te cobran', 'afuera', 'a fuera', 'te cobran'],
-		pops: {
-			caro: ['te cobran', 'cobran', 'fortuna'],
-			aqui: ['y aqui no', 'aqui no', 'aqui'],
-		},
-	},
-	cierre: {
-		inicio: ['asi que aprovecha', 'aprovecha', 'antes de que pase'],
-		pops: {
-			sigueme: ['sigueme'],
-			comenta: ['comenta', 'palabra guia'],
-			paso: ['paso a paso', 'el paso'],
-			arranques: ['arranques', 'sin gastar'],
-		},
-	},
+const GUION: DefPlano[] = [
+	{id: 'gratis', cap: 1, tr: 'zoom', inicio: ['gratis']},
+	{id: 'video', cap: 1, tr: 'der', inicio: ['todo este video', 'este video', 'todo este'], pops: {viendo: ['estas viendo', 'viendo']}},
+	{id: 'cien', cap: 1, tr: 'zoom', inicio: ['se hizo', 'cien por ciento', '100 por ciento', 'por ciento']},
+	{id: 'sinsub', cap: 1, tr: 'abajo', inicio: ['sin suscripciones', 'suscripciones'], pops: {cursos: ['sin cursos', 'cursos']}},
+	{id: 'puedes', cap: 2, tr: 'der', inicio: ['y lo mejor', 'lo mejor', 'tu tambien'], pops: {puedes: ['tu tambien', 'puedes']}},
+	{id: 'hoy', cap: 2, tr: 'zoom', inicio: ['hacerlo hoy', 'hacerlo', 'hoy mismo'], pops: {pagar: ['sin pagar', 'pagar']}},
+	{id: 'ia', cap: 2, tr: 'izq', inicio: ['solo con', 'inteligencia artificial', 'inteligencia'], pops: {ia: ['inteligencia'], herramientas: ['herramientas', 'gratuitas']}},
+	{id: 'cara', cap: 3, tr: 'der', inicio: ['no quieres mostrar', 'quieres mostrar', 'mostrar tu cara'], pops: {falta: ['no hace falta', 'hace falta']}},
+	{id: 'voz', cap: 3, tr: 'izq', inicio: ['no te gusta', 'gusta tu voz', 'tu voz']},
+	{id: 'vozia', cap: 3, tr: 'zoom', inicio: ['usa una', 'una de ia', 'de ia'], pops: {esta: ['como esta', 'estas escuchando', 'escuchando']}},
+	{id: 'anim', cap: 4, tr: 'abajo', inicio: ['animaciones'], pops: {subs: ['subtitulos'], brutales: ['videos brutales', 'brutales']}},
+	{id: 'historias', cap: 4, tr: 'der', inicio: ['haz historias', 'historias'], pops: {datos: ['datos curiosos', 'curiosos'], gana: ['lo que se', 'se te pegue']}},
+	{id: 'producto', cap: 4, tr: 'zoom', inicio: ['hasta promocionar', 'promocionar'], pops: {vendes: ['tu vendes', 'vendes']}},
+	{id: 'ventas', cap: 5, tr: 'abajo', inicio: ['y mira lo', 'mira lo que', 'tus ventas'], pops: {arriba: ['para arriba', 'arriba']}},
+	{id: 'virales', cap: 5, tr: 'alejar', inicio: ['porque hoy', 'estos videos con', 'estan rompiendo'], pops: {rompiendo: ['rompiendo', 'redes']}},
+	{id: 'caro', cap: 6, tr: 'izq', inicio: ['afuera', 'a fuera', 'te cobran'], pops: {ensenar: ['por ensenarte', 'ensenarte']}},
+	{id: 'aqui', cap: 6, tr: 'der', inicio: ['y aqui no', 'aqui no', 'aqui']},
+	{id: 'ola', cap: 7, tr: 'alejar', inicio: ['asi que aprovecha', 'aprovecha'], pops: {ola: ['la ola', 'ola']}},
+	{id: 'sigueme', cap: 7, tr: 'zoom', inicio: ['sigueme', 'comenta la'], pops: {comenta: ['comenta'], guia: ['palabra guia', 'guia']}},
+	{id: 'paso', cap: 7, tr: 'der', inicio: ['y te paso', 'te paso el', 'paso a paso'], pops: {completo: ['completo']}},
+	{id: 'final', cap: 7, tr: 'zoom', inicio: ['para que arranques', 'arranques', 'sin gastar'], pops: {gastar: ['sin gastar', 'gastar']}},
+];
+
+const CAPITULOS: Record<number, string> = {
+	2: 'LO MEJOR',
+	3: 'NO HACE FALTA MOSTRARTE',
+	4: 'CREA LO QUE QUIERAS',
+	5: 'MIRA LO QUE PASA',
+	6: 'LA DIFERENCIA',
+	7: 'TU TURNO',
 };
-
-const ORDEN: IdEscena[] = ['gancho', 'puedes', 'cara', 'formatos', 'ventas', 'contraste', 'cierre'];
 
 /* ───────────────────────── LECTURA DE DATOS ───────────────────────── */
 type Palabra = {texto: string; ini: number; fin: number};
 type Pagina = {words: Palabra[]; fin: number};
+type Corte = {id: string; seg: number; cap: number; tr: Transicion};
 type Datos = {
 	paginas: Pagina[];
+	cortes: Corte[];
 	anclas: Record<string, number>; // segundos
 	duracionSeg: number;
 };
@@ -164,24 +137,32 @@ const buscar = (tokens: Token[], frases: string[], desde: number, hasta: number)
 	return -1;
 };
 
-// En pantalla no puede aparecer dinero: "un centavo" se muestra como "nada"
+// En pantalla no puede aparecer dinero:
+// "sin pagar (ni) un centavo" se muestra como "SIN PAGAR NADA"; cualquier otro "centavo", como "NADA"
 type ConPagina = Palabra & {pagina: number};
 
 const limpiarSubtitulos = (palabras: ConPagina[]): ConPagina[] => {
 	const salida: ConPagina[] = [];
 	for (const p of palabras) {
-		let {texto, ini, pagina} = p;
-		texto = texto.replace(/[$€£¥₡₲₿]/g, '');
-		if (/^centavos?$/.test(normalizar(texto))) {
-			const previa = salida[salida.length - 1];
-			if (previa && normalizar(previa.texto) === 'un') {
-				ini = previa.ini;
-				pagina = previa.pagina;
-				salida.pop();
-			}
-			texto = texto.replace(/centavos?/i, 'nada');
+		const texto = p.texto.replace(/[$€£¥₡₲₿]/g, '').trim();
+		if (!/^centavos?$/.test(normalizar(texto))) {
+			if (texto) salida.push({...p, texto});
+			continue;
 		}
-		if (texto.trim()) salida.push({texto: texto.trim(), ini, fin: p.fin, pagina});
+		let {ini, pagina} = p;
+		while (salida.length && ['ni', 'un', 'solo'].includes(normalizar(salida[salida.length - 1].texto))) {
+			const previa = salida.pop()!;
+			ini = previa.ini;
+			pagina = previa.pagina;
+		}
+		const [sin, pagar] = salida.slice(-2);
+		if (sin && pagar && normalizar(sin.texto) === 'sin' && normalizar(pagar.texto) === 'pagar') {
+			sin.texto = 'SIN';
+			pagar.texto = 'PAGAR';
+			pagina = sin.pagina;
+			pagar.pagina = pagina;
+		}
+		salida.push({texto: 'NADA', ini, fin: p.fin, pagina});
 	}
 	return salida;
 };
@@ -208,40 +189,41 @@ const leerDatos = (json: any): Datos => {
 			.map((t) => ({t, ini: p.ini})),
 	);
 
-	// 1) Inicio de cada escena, en orden
-	const indices: number[] = [0];
-	for (const id of ORDEN.slice(1)) {
-		const i = buscar(tokens, GUION[id].inicio, indices[indices.length - 1] + 1, tokens.length);
-		if (i < 0) {
-			throw new Error(
-				`No encuentro el inicio de la escena "${id}" (${GUION[id].inicio.join(' | ')}). ` +
-					`Transcripción: ${tokens.map((t) => t.t).join(' ')}`,
-			);
-		}
-		indices.push(i);
+	// 1) Inicio de cada plano, en orden y sin saltar demasiado lejos
+	const hallados: {def: DefPlano; i: number}[] = [];
+	for (const def of GUION) {
+		const previo = hallados.length ? hallados[hallados.length - 1].i : -1;
+		const i = hallados.length ? buscar(tokens, def.inicio, previo + 1, Math.min(tokens.length, previo + 40)) : 0;
+		if (i < 0) console.warn(`Plano "${def.id}" no encontrado: sigue el anterior`);
+		else hallados.push({def, i});
+	}
+	if (hallados.length < GUION.length / 2) {
+		throw new Error(`captions.json no corresponde al guion: ${tokens.map((t) => t.t).join(' ')}`);
 	}
 
-	// 2) Pops: se buscan solo dentro de su escena
+	// 2) Pops, buscados solo dentro de su plano
 	const anclas: Record<string, number> = {};
-	ORDEN.forEach((id, n) => {
-		const desde = indices[n];
-		const hasta = indices[n + 1] ?? tokens.length;
-		anclas[id] = n === 0 ? 0 : tokens[desde].ini;
-		for (const [clave, frases] of Object.entries(GUION[id].pops)) {
-			const i = buscar(tokens, frases, desde, hasta);
-			if (i < 0) console.warn(`Ancla "${id}.${clave}" no encontrada: entra con la escena`);
-			anclas[`${id}.${clave}`] = i < 0 ? anclas[id] : tokens[i].ini;
+	const cortes: Corte[] = hallados.map(({def, i}, n) => {
+		const hasta = hallados[n + 1]?.i ?? tokens.length;
+		const seg = n === 0 ? 0 : tokens[i].ini;
+		for (const [clave, frases] of Object.entries(def.pops ?? {})) {
+			const j = buscar(tokens, frases, i, hasta);
+			anclas[`${def.id}.${clave}`] = j < 0 ? seg : tokens[j].ini;
 		}
+		anclas[def.id] = seg;
+		return {id: def.id, seg, cap: def.cap, tr: def.tr};
 	});
 
 	// 3) Las mismas páginas que arma generar_voz.py
 	const limpias = limpiarSubtitulos(palabras);
 	const paginas: Pagina[] = crudas.flatMap((pg, n) => {
 		const words = limpias.filter((p) => p.pagina === n);
-		return words.length ? [{words, fin: Number(pg.end) || words[words.length - 1].fin}] : [];
+		return words.length
+			? [{words, fin: Math.max(Number(pg.end) || 0, words[words.length - 1].fin)}]
+			: [];
 	});
 
-	return {paginas, anclas, duracionSeg: Math.max(Number(json.duration) || 0, ultimoFin) + COLA_SEG};
+	return {paginas, cortes, anclas, duracionSeg: Math.max(Number(json.duration) || 0, ultimoFin) + COLA_SEG};
 };
 
 type Props = {datos: Datos | null};
@@ -260,16 +242,17 @@ const useAt = (clave: string) => Math.round((useContext(Anclas)[clave] ?? 0) * F
 
 /* ───────────────────────── ANIMACIÓN ───────────────────────── */
 const suave = Easing.inOut(Easing.cubic);
-const avance = (frame: number, desde: number, dur: number) =>
+const rapido = Easing.bezier(0.2, 0.85, 0.25, 1); // arranca con energía y frena sin rebote
+const avance = (frame: number, desde: number, dur: number, easing = suave) =>
 	interpolate(frame, [desde, desde + dur], [0, 1], {
 		extrapolateLeft: 'clamp',
 		extrapolateRight: 'clamp',
-		easing: suave,
+		easing,
 	});
 
 type Origen = 'abajo' | 'arriba' | 'izq' | 'der' | 'escala';
 
-/** Entrada con curva suave y estela (motion blur simulado) mientras va rápido */
+/** Entrada rápida con estela mientras el elemento va deprisa */
 const Entra: React.FC<{
 	at: number;
 	desde?: Origen;
@@ -277,47 +260,54 @@ const Entra: React.FC<{
 	dur?: number;
 	style?: React.CSSProperties;
 	children: React.ReactNode;
-}> = ({at, desde = 'abajo', dist = 150, dur = 16, style, children}) => {
+}> = ({at, desde = 'abajo', dist = 170, dur = 9, style, children}) => {
 	const frame = useCurrentFrame();
 	const pose = (f: number) => {
-		const resto = 1 - avance(f, at, dur);
-		if (desde === 'escala') return `scale(${1 - resto * 0.14})`;
-		const signo = desde === 'abajo' || desde === 'der' ? 1 : -1;
-		const px = resto * dist * signo;
+		const resto = 1 - avance(f, at, dur, rapido);
+		if (desde === 'escala') return `scale(${1 - resto * 0.25})`;
+		const px = resto * dist * (desde === 'abajo' || desde === 'der' ? 1 : -1);
 		return desde === 'izq' || desde === 'der' ? `translateX(${px}px)` : `translateY(${px}px)`;
 	};
-	const p = avance(frame, at, dur);
-	const velocidad = desde === 'escala' ? 0 : (p - avance(frame - 1, at, dur)) * dist;
+	const p = avance(frame, at, dur, rapido);
+	const velocidad = desde === 'escala' ? 0 : (p - avance(frame - 1, at, dur, rapido)) * dist;
 
 	return (
 		<div style={{position: 'relative', ...style}}>
-			{velocidad > 7 &&
-				[3, 1.5].map((atras) => (
+			{velocidad > 8 &&
+				[2, 1].map((atras) => (
 					<div
 						key={atras}
 						style={{
 							position: 'absolute',
 							inset: 0,
 							transform: pose(frame - atras),
-							opacity: p * (atras === 3 ? 0.1 : 0.2),
-							filter: `blur(${Math.min(velocidad / 3, 9)}px)`,
+							opacity: p * (atras === 2 ? 0.1 : 0.2),
+							filter: `blur(${Math.min(velocidad / 4, 10)}px)`,
 						}}
 					>
 						{children}
 					</div>
 				))}
-			<div
-				style={{
-					position: 'relative',
-					height: '100%',
-					transform: pose(frame),
-					opacity: Math.min(1, p * 1.5),
-				}}
-			>
+			<div style={{position: 'relative', height: '100%', transform: pose(frame), opacity: Math.min(1, p * 2)}}>
 				{children}
 			</div>
 		</div>
 	);
+};
+
+/** Micro-movimiento permanente */
+const Vivo: React.FC<{fase?: number; amp?: number; children: React.ReactNode}> = ({fase = 0, amp = 7, children}) => {
+	const f = useCurrentFrame();
+	return (
+		<div style={{height: '100%', transform: `translateY(${Math.sin(f / 17 + fase) * amp}px) rotate(${Math.sin(f / 29 + fase) * 0.5}deg)`}}>
+			{children}
+		</div>
+	);
+};
+
+const Pulso: React.FC<{children: React.ReactNode}> = ({children}) => {
+	const f = useCurrentFrame();
+	return <div style={{height: '100%', transform: `scale(${1 + Math.sin(f / 7) * 0.022})`}}>{children}</div>;
 };
 
 /* ───────────────────────── PIEZAS ───────────────────────── */
@@ -346,45 +336,6 @@ const centrado: React.CSSProperties = {
 	textAlign: 'center',
 };
 
-const Caja: React.FC<{x: number; y: number; w: number; h: number; children: React.ReactNode}> = ({
-	x, y, w, h, children,
-}) => <div style={{position: 'absolute', left: x, top: y, width: w, height: h}}>{children}</div>;
-
-const Titulo: React.FC<{escena: IdEscena; num: string; texto: string}> = ({escena, num, texto}) => {
-	const at = useAt(escena);
-	return (
-		<Caja x={110} y={230} w={860} h={170}>
-			<Entra at={at} desde="arriba" dist={60} style={{height: '100%'}}>
-				<div style={{...centrado, height: '100%', gap: 8}}>
-					<div style={{fontFamily: SERIF, fontStyle: 'italic', fontSize: 70, fontWeight: 700, color: ORO}}>
-						{num}
-					</div>
-					<div style={{fontSize: 34, fontWeight: 800, letterSpacing: 6, color: GRIS}}>{texto}</div>
-				</div>
-			</Entra>
-		</Caja>
-	);
-};
-
-const Pill: React.FC<{texto: string; lleno?: boolean; size?: number}> = ({texto, lleno, size = 38}) => (
-	<div
-		style={{
-			...vidrio,
-			...centrado,
-			height: '100%',
-			borderRadius: 999,
-			fontSize: size,
-			fontWeight: 800,
-			padding: '0 30px',
-			...(lleno
-				? {background: `linear-gradient(135deg, ${ORO_SUAVE}, ${ORO_2})`, color: '#171006'}
-				: {color: '#fff'}),
-		}}
-	>
-		{texto}
-	</div>
-);
-
 type NombreIcono =
 	| 'cara' | 'mic' | 'play' | 'historia' | 'dato' | 'texto' | 'producto' | 'check' | 'equis';
 
@@ -410,188 +361,260 @@ const Icono: React.FC<{nombre: NombreIcono; size?: number; color?: string; tacha
 	</svg>
 );
 
-const Tarjeta: React.FC<{icono: NombreIcono; texto: string; tachado?: boolean}> = ({icono, texto, tachado}) => (
-	<div style={{...vidrio, ...centrado, height: '100%', gap: 22, padding: 24}}>
-		<Icono nombre={icono} tachado={tachado} size={110} />
-		<div style={{fontSize: 40, fontWeight: 800, lineHeight: 1.15}}>{texto}</div>
+const Caja: React.FC<{x: number; y: number; w: number; h: number; children: React.ReactNode}> = ({
+	x, y, w, h, children,
+}) => <div style={{position: 'absolute', left: x, top: y, width: w, height: h}}>{children}</div>;
+
+/** Caja + entrada + vida */
+const Bloque: React.FC<{
+	x: number; y: number; w: number; h: number; at: number; desde?: Origen; fase?: number;
+	children: React.ReactNode;
+}> = ({x, y, w, h, at, desde, fase, children}) => (
+	<Caja x={x} y={y} w={w} h={h}>
+		<Entra at={at} desde={desde} style={{height: '100%'}}>
+			<Vivo fase={fase}>{children}</Vivo>
+		</Entra>
+	</Caja>
+);
+
+const Pill: React.FC<{texto: string; lleno?: boolean; size?: number}> = ({texto, lleno, size = 38}) => {
+	const f = useCurrentFrame();
+	return (
+		<div
+			style={{
+				...vidrio,
+				...centrado,
+				position: 'relative',
+				overflow: 'hidden',
+				height: '100%',
+				borderRadius: 999,
+				fontSize: size,
+				fontWeight: 800,
+				padding: '0 30px',
+				...(lleno
+					? {background: `linear-gradient(135deg, ${ORO_SUAVE}, ${ORO_2})`, color: '#171006'}
+					: {color: '#fff'}),
+			}}
+		>
+			{texto}
+			{/* destello que recorre el botón */}
+			<div style={{position: 'absolute', top: 0, bottom: 0, width: 90, left: `${((f % 54) / 54) * 180 - 40}%`,
+				background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent)',
+				transform: 'skewX(-20deg)'}} />
+		</div>
+	);
+};
+
+const Tarjeta: React.FC<{icono: NombreIcono; texto: string; tachado?: boolean; size?: number; color?: string}> = ({
+	icono, texto, tachado, size = 40, color = ORO,
+}) => {
+	const f = useCurrentFrame();
+	return (
+		<div style={{...vidrio, ...centrado, height: '100%', gap: 22, padding: 24}}>
+			<div style={{transform: `scale(${1 + Math.sin(f / 9) * 0.05}) rotate(${Math.sin(f / 13) * 3}deg)`}}>
+				<Icono nombre={icono} tachado={tachado} color={color} size={size * 2.8} />
+			</div>
+			<div style={{fontSize: size, fontWeight: 900, lineHeight: 1.15}}>{texto}</div>
+		</div>
+	);
+};
+
+const Serif: React.FC<{children: React.ReactNode; size?: number}> = ({children, size = 90}) => (
+	<div style={{...centrado, height: '100%'}}>
+		<div style={{...degradadoOro, fontFamily: SERIF, fontStyle: 'italic', fontWeight: 700, fontSize: size,
+			lineHeight: 1.3, padding: '0 14px'}}>{children}</div>
 	</div>
 );
 
-/* ───────────────────────── PLANOS ───────────────────────── */
-const Gancho: React.FC = () => {
-	const frame = useCurrentFrame();
-	const gratis = useAt('gancho.gratis');
-	const cien = useAt('gancho.cien');
-	const subs = useAt('gancho.suscripciones');
-	const cursos = useAt('gancho.cursos');
-	const cambio = avance(frame, cien, 14);
-
+const Onda: React.FC<{alto?: number; barras?: number}> = ({alto = 120, barras = 28}) => {
+	const t = useCurrentFrame() / FPS;
 	return (
-		<>
-			{[-1, 1].map((lado) => (
-				<Caja key={lado} x={540 - 230 + lado * 245} y={500} w={460} h={640}>
-					<Entra at={-9} desde={lado < 0 ? 'izq' : 'der'} dist={220} dur={24} style={{height: '100%'}}>
-						<div
-							style={{
-								...vidrio, height: '100%', padding: 44, opacity: 0.55, filter: 'blur(3px)',
-								transform: `rotate(${lado * 7}deg)`,
-							}}
-						>
-							<Icono nombre={lado < 0 ? 'play' : 'mic'} size={90} />
-							{[100, 72, 88, 54].map((w) => (
-								<div key={w} style={{height: 22, width: `${w}%`, marginTop: 46, borderRadius: 11,
-									background: 'rgba(245,185,90,0.2)'}} />
-							))}
-						</div>
-					</Entra>
-				</Caja>
-			))}
-			<Caja x={200} y={460} w={680} h={560}>
-				<Entra at={-9} desde="escala" dur={18} style={{height: '100%'}}>
-					<div style={{...vidrio, height: '100%', position: 'relative',
-						boxShadow: '0 0 90px rgba(245,185,90,0.25), 0 30px 70px rgba(0,0,0,0.6)'}}>
-						<div style={{...centrado, position: 'absolute', inset: 0, opacity: 1 - cambio}}>
-							<Entra at={gratis} dist={50}>
-								<div style={{...degradadoOro, fontFamily: SERIF, fontStyle: 'italic', fontWeight: 700,
-									fontSize: 160, lineHeight: 1.3, paddingRight: 12}}>Gratis.</div>
-							</Entra>
-						</div>
-						<div style={{...centrado, position: 'absolute', inset: 0, opacity: cambio,
-							transform: `scale(${0.9 + cambio * 0.1})`}}>
-							<div style={{...degradadoOro, fontWeight: 900, fontSize: 200, lineHeight: 1}}>100%</div>
-							<div style={{fontWeight: 900, fontSize: 112, lineHeight: 1.15}}>GRATIS</div>
-						</div>
-					</div>
-				</Entra>
-			</Caja>
-			<Caja x={210} y={1050} w={660} h={88}>
-				<Entra at={subs} dist={90} style={{height: '100%'}}>
-					<Pill texto="SIN SUSCRIPCIONES" lleno />
-				</Entra>
-			</Caja>
-			<Caja x={300} y={1156} w={480} h={80}>
-				<Entra at={cursos} dist={80} style={{height: '100%'}}>
-					<Pill texto="NI CURSOS" />
-				</Entra>
-			</Caja>
-		</>
-	);
-};
-
-const Puedes: React.FC = () => {
-	const escena = useAt('puedes');
-	const items = [
-		{at: useAt('puedes.hoy'), texto: 'Hoy mismo'},
-		{at: useAt('puedes.ia'), texto: 'IA'},
-		{at: useAt('puedes.herramientas'), texto: 'Herramientas gratis'},
-	];
-	return (
-		<>
-			<Titulo escena="puedes" num="02" texto="LO MEJOR" />
-			<Caja x={140} y={440} w={800} h={740}>
-				<Entra at={escena} dist={180} style={{height: '100%'}}>
-					<div style={{...vidrio, height: '100%'}} />
-				</Entra>
-			</Caja>
-			<Caja x={180} y={500} w={720} h={200}>
-				<Entra at={escena + 4} dist={60} style={{height: '100%'}}>
-					<div style={{...centrado, height: '100%', fontFamily: SERIF, fontStyle: 'italic', fontWeight: 700,
-						fontSize: 72, lineHeight: 1.25}}>
-						<div>Tú también</div>
-						<div style={{color: ORO}}>puedes</div>
-					</div>
-				</Entra>
-			</Caja>
-			{items.map((it, i) => (
-				<Caja key={it.texto} x={220} y={750 + i * 132} w={640} h={104}>
-					<Entra at={it.at} desde={i % 2 ? 'der' : 'izq'} dist={200} style={{height: '100%'}}>
-						<Pill texto={it.texto} lleno={it.texto === 'IA'} size={44} />
-					</Entra>
-				</Caja>
-			))}
-		</>
-	);
-};
-
-const Onda: React.FC = () => {
-	const frame = useCurrentFrame();
-	const anclas = useContext(Anclas);
-	const t = (frame - Math.round(anclas['cara.vozIA'] * FPS)) / FPS;
-	return (
-		<div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, height: 120}}>
-			{Array.from({length: 28}, (_, i) => (
+		<div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, height: alto}}>
+			{Array.from({length: barras}, (_, i) => (
 				<div key={i} style={{width: 12, borderRadius: 6, background: i % 3 ? ORO : ORO_SUAVE,
-					height: 18 + 90 * Math.abs(Math.sin(t * 7 + i * 0.55) * Math.sin(t * 2.3 + i * 0.21))}} />
+					height: alto * (0.14 + 0.82 * Math.abs(Math.sin(t * 9 + i * 0.55) * Math.sin(t * 3.1 + i * 0.21)))}} />
 			))}
 		</div>
 	);
 };
 
-const Cara: React.FC = () => {
-	const sinCara = useAt('cara.sinCara');
-	const sinVoz = useAt('cara.sinVoz');
-	const vozIA = useAt('cara.vozIA');
+/* ───────────────────────── PLANOS ───────────────────────── */
+const PGratis: React.FC = () => (
+	<>
+		<Bloque x={110} y={520} w={860} h={380} at={-5} desde="escala">
+			<Serif size={250}>Gratis.</Serif>
+		</Bloque>
+		<Bloque x={270} y={950} w={540} h={96} at={4}>
+			<Pulso><Pill texto="SÍ, EN SERIO" size={42} /></Pulso>
+		</Bloque>
+	</>
+);
+
+const PVideo: React.FC = () => {
+	const ini = useAt('video');
+	const viendo = useAt('video.viendo');
+	const f = useCurrentFrame();
 	return (
 		<>
-			<Titulo escena="cara" num="03" texto="NO HACE FALTA MOSTRARTE" />
-			<Caja x={120} y={460} w={405} h={390}>
-				<Entra at={sinCara} desde="izq" dist={240} style={{height: '100%'}}>
-					<Tarjeta icono="cara" texto="Sin tu cara" tachado />
-				</Entra>
-			</Caja>
-			<Caja x={555} y={460} w={405} h={390}>
-				<Entra at={sinVoz} desde="der" dist={240} style={{height: '100%'}}>
-					<Tarjeta icono="mic" texto="Sin tu voz" tachado />
-				</Entra>
-			</Caja>
-			<Caja x={120} y={885} w={840} h={290}>
-				<Entra at={vozIA} dist={170} style={{height: '100%'}}>
-					<div style={{...vidrio, ...centrado, height: '100%', gap: 20, borderColor: ORO}}>
-						<div style={{...degradadoOro, fontSize: 60, fontWeight: 900}}>Voz con IA</div>
-						<Onda />
+			<Bloque x={270} y={330} w={540} h={860} at={ini} desde="abajo">
+				<div style={{...vidrio, ...centrado, height: '100%', gap: 50, borderColor: ORO}}>
+					<div style={{transform: `scale(${1 + Math.sin(f / 7) * 0.07})`}}><Icono nombre="play" size={190} /></div>
+					<Onda alto={150} barras={18} />
+					<div style={{width: '78%', height: 16, borderRadius: 8, background: 'rgba(255,255,255,0.14)'}}>
+						<div style={{width: `${Math.min(100, Math.max(4, (f - ini) * 1.6))}%`, height: '100%', borderRadius: 8, background: ORO}} />
 					</div>
-				</Entra>
-			</Caja>
+				</div>
+			</Bloque>
+			<Bloque x={230} y={1100} w={620} h={100} at={viendo} desde="izq">
+				<Pulso><Pill texto="ESTE VIDEO" lleno size={48} /></Pulso>
+			</Bloque>
 		</>
 	);
 };
 
-const Formatos: React.FC = () => {
-	const frame = useCurrentFrame();
-	const escena = useAt('formatos');
-	const brutales = useAt('formatos.brutales');
-	const cambio = avance(frame, brutales, 12);
-	const items: {at: number; icono: NombreIcono; texto: string}[] = [
-		{at: useAt('formatos.subtitulos'), icono: 'texto', texto: 'Subtítulos dinámicos'},
-		{at: useAt('formatos.historias'), icono: 'historia', texto: 'Historias'},
-		{at: useAt('formatos.datos'), icono: 'dato', texto: 'Datos curiosos'},
-		{at: useAt('formatos.producto'), icono: 'producto', texto: 'Tu producto'},
-	];
+const PCien: React.FC = () => {
+	const ini = useAt('cien');
 	return (
 		<>
-			<Titulo escena="formatos" num="04" texto="CREA LO QUE QUIERAS" />
-			<Caja x={140} y={430} w={800} h={110}>
-				<Entra at={escena} desde="escala" style={{height: '100%'}}>
-					{['Animaciones', 'Videos brutales'].map((t, i) => (
-						<div key={t} style={{...centrado, ...degradadoOro, position: 'absolute', inset: 0,
-							fontFamily: SERIF, fontStyle: 'italic', fontWeight: 700, fontSize: 70,
-							opacity: i ? cambio : 1 - cambio}}>{t}</div>
-					))}
-				</Entra>
-			</Caja>
-			{items.map((it, i) => (
-				<Caja key={it.texto} x={120 + (i % 2) * 435} y={570 + Math.floor(i / 2) * 320} w={405} h={290}>
-					<Entra at={it.at} desde={i % 2 ? 'der' : 'izq'} dist={220} style={{height: '100%'}}>
-						<Tarjeta icono={it.icono} texto={it.texto} />
-					</Entra>
-				</Caja>
-			))}
+			<Bloque x={120} y={450} w={840} h={620} at={ini} desde="escala">
+				<div style={{...vidrio, ...centrado, height: '100%',
+					boxShadow: '0 0 110px rgba(245,185,90,0.32), 0 30px 70px rgba(0,0,0,0.6)'}}>
+					<div style={{...degradadoOro, fontWeight: 900, fontSize: 270, lineHeight: 1}}>100%</div>
+					<div style={{fontWeight: 900, fontSize: 150, lineHeight: 1.15}}>GRATIS</div>
+				</div>
+			</Bloque>
 		</>
 	);
 };
+
+const PSinSub: React.FC = () => (
+	<>
+		<Bloque x={140} y={340} w={800} h={390} at={useAt('sinsub')} desde="izq">
+			<Tarjeta icono="equis" color={ROJO} texto="SIN SUSCRIPCIONES" size={54} />
+		</Bloque>
+		<Bloque x={140} y={780} w={800} h={390} at={useAt('sinsub.cursos')} desde="der" fase={2}>
+			<Tarjeta icono="equis" color={ROJO} texto="SIN CURSOS" size={54} />
+		</Bloque>
+	</>
+);
+
+const PPuedes: React.FC = () => (
+	<>
+		<Bloque x={130} y={480} w={820} h={200} at={useAt('puedes')} desde="izq">
+			<Serif size={120}>Lo mejor:</Serif>
+		</Bloque>
+		<Bloque x={130} y={720} w={820} h={420} at={useAt('puedes.puedes')} desde="escala" fase={2}>
+			<div style={{...vidrio, ...centrado, height: '100%', fontWeight: 900, fontSize: 100, lineHeight: 1.2, borderColor: ORO}}>
+				<div>TÚ TAMBIÉN</div>
+				<div style={degradadoOro}>PUEDES</div>
+			</div>
+		</Bloque>
+	</>
+);
+
+const PHoy: React.FC = () => (
+	<>
+		<Bloque x={180} y={480} w={720} h={160} at={useAt('hoy')} desde="der">
+			<Pulso><Pill texto="HOY MISMO" lleno size={70} /></Pulso>
+		</Bloque>
+		<Bloque x={140} y={710} w={800} h={440} at={useAt('hoy.pagar')} fase={2}>
+			<Tarjeta icono="check" color={VERDE} texto="SIN PAGAR NADA" size={62} />
+		</Bloque>
+	</>
+);
+
+const PIA: React.FC = () => {
+	const ia = useAt('ia.ia');
+	const herr = useAt('ia.herramientas');
+	return (
+		<>
+			<Bloque x={270} y={440} w={540} h={430} at={useAt('ia')} desde="escala">
+				<div style={{...vidrio, ...centrado, height: '100%', borderColor: ORO}}>
+					<div style={{...degradadoOro, fontWeight: 900, fontSize: 250, lineHeight: 1.1}}>IA</div>
+				</div>
+			</Bloque>
+			<Bloque x={160} y={920} w={760} h={96} at={ia} desde="izq">
+				<Pill texto="Inteligencia artificial" size={44} />
+			</Bloque>
+			<Bloque x={160} y={1050} w={760} h={110} at={herr} desde="der" fase={2}>
+				<Pulso><Pill texto="HERRAMIENTAS GRATIS" lleno size={46} /></Pulso>
+			</Bloque>
+		</>
+	);
+};
+
+const PCara: React.FC = () => (
+	<>
+		<Bloque x={170} y={450} w={740} h={560} at={useAt('cara')} desde="der">
+			<Tarjeta icono="cara" tachado texto="Sin tu cara" size={80} />
+		</Bloque>
+		<Bloque x={230} y={1065} w={620} h={100} at={useAt('cara.falta')} desde="abajo" fase={2}>
+			<Pulso><Pill texto="NO HACE FALTA" lleno size={46} /></Pulso>
+		</Bloque>
+	</>
+);
+
+const PVoz: React.FC = () => (
+	<Bloque x={170} y={480} w={740} h={640} at={useAt('voz')} desde="izq">
+		<Tarjeta icono="mic" tachado texto="Sin tu voz" size={80} />
+	</Bloque>
+);
+
+const PVozIA: React.FC = () => (
+	<>
+		<Bloque x={110} y={510} w={860} h={500} at={useAt('vozia')} desde="escala">
+			<div style={{...vidrio, ...centrado, height: '100%', gap: 40, borderColor: ORO}}>
+				<div style={{...degradadoOro, fontSize: 100, fontWeight: 900}}>Voz con IA</div>
+				<Onda alto={220} barras={32} />
+			</div>
+		</Bloque>
+		<Bloque x={230} y={1060} w={620} h={100} at={useAt('vozia.esta')} fase={2}>
+			<Pulso><Pill texto="COMO ESTA" lleno size={48} /></Pulso>
+		</Bloque>
+	</>
+);
+
+const PAnim: React.FC = () => (
+	<>
+		<Bloque x={130} y={440} w={820} h={200} at={useAt('anim')} desde="izq">
+			<Pill texto="ANIMACIONES" size={70} />
+		</Bloque>
+		<Bloque x={130} y={680} w={820} h={200} at={useAt('anim.subs')} desde="der" fase={2}>
+			<Pill texto="SUBTÍTULOS DINÁMICOS" size={52} />
+		</Bloque>
+		<Bloque x={130} y={920} w={820} h={230} at={useAt('anim.brutales')} desde="escala" fase={4}>
+			<Pulso><Pill texto="VIDEOS BRUTALES" lleno size={68} /></Pulso>
+		</Bloque>
+	</>
+);
+
+const PHistorias: React.FC = () => (
+	<>
+		<Bloque x={110} y={450} w={420} h={500} at={useAt('historias')} desde="izq">
+			<Tarjeta icono="historia" texto="Historias" size={48} />
+		</Bloque>
+		<Bloque x={550} y={520} w={420} h={500} at={useAt('historias.datos')} desde="der" fase={2}>
+			<Tarjeta icono="dato" texto="Datos curiosos" size={46} />
+		</Bloque>
+		<Bloque x={180} y={1070} w={720} h={100} at={useAt('historias.gana')} fase={4}>
+			<Pulso><Pill texto="LO QUE QUIERAS" lleno size={48} /></Pulso>
+		</Bloque>
+	</>
+);
+
+const PProducto: React.FC = () => (
+	<>
+		<Bloque x={200} y={450} w={680} h={560} at={useAt('producto')} desde="escala">
+			<Tarjeta icono="producto" texto="Tu producto" size={76} />
+		</Bloque>
+		<Bloque x={230} y={1060} w={620} h={100} at={useAt('producto.vendes')} fase={2}>
+			<Pulso><Pill texto="PROMOCIÓNALO" lleno size={46} /></Pulso>
+		</Bloque>
+	</>
+);
 
 const puntoCurva = (t: number) => {
-	const P = [[60, 500], [380, 490], [560, 370], [740, 90]];
+	const P = [[60, 600], [380, 590], [560, 440], [740, 90]];
 	const u = 1 - t;
 	const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
 	return {
@@ -600,15 +623,15 @@ const puntoCurva = (t: number) => {
 	};
 };
 
-const Ventas: React.FC = () => {
+const PVentas: React.FC = () => {
 	const frame = useCurrentFrame();
-	const escena = useAt('ventas');
+	const ini = useAt('ventas');
 	const arriba = useAt('ventas.arriba');
-	const virales = useAt('ventas.virales');
-	const p = avance(frame, arriba - 4, 34);
-	const puntos = (desde: number) =>
+	// se traza desde el inicio del plano y llega a la punta justo tras "para arriba"
+	const p = avance(frame, ini + 3, Math.max(20, arriba - ini + 12));
+	const puntos = (desde: number, hasta = p) =>
 		Array.from({length: 40}, (_, i) => {
-			const q = puntoCurva(desde + ((p - desde) * i) / 39);
+			const q = puntoCurva(desde + ((hasta - desde) * i) / 39);
 			return `${q.x},${q.y}`;
 		}).join(' ');
 	const fin = puntoCurva(p);
@@ -617,132 +640,249 @@ const Ventas: React.FC = () => {
 
 	return (
 		<>
-			<Titulo escena="ventas" num="05" texto="MIRA LO QUE PASA" />
-			<Caja x={120} y={450} w={840} h={580}>
-				<Entra at={escena} dist={180} style={{height: '100%'}}>
-					<div style={{...vidrio, height: '100%', overflow: 'hidden'}}>
-						<svg width="100%" height="100%" viewBox="0 0 800 560" fill="none">
-							{[140, 260, 380, 500].map((y) => (
-								<path key={y} d={`M50 ${y}H750`} stroke="rgba(255,255,255,0.08)" strokeWidth={2} />
-							))}
-							{p > 0 && (
-								<>
-									<polyline points={puntos(0)} stroke={ORO} strokeWidth={34} opacity={0.14}
-										strokeLinecap="round" />
-									<polyline points={puntos(Math.max(0, p - 0.28))} stroke={ORO_SUAVE} strokeWidth={24}
-										opacity={0.3} strokeLinecap="round" />
-									<polyline points={puntos(0)} stroke={ORO} strokeWidth={11} strokeLinecap="round" />
-									<path d="M-16 -28L34 0L-16 28Z" fill={ORO_SUAVE}
-										transform={`translate(${fin.x} ${fin.y}) rotate(${angulo})`} />
-								</>
-							)}
-						</svg>
-					</div>
-				</Entra>
-			</Caja>
-			<Caja x={140} y={1056} w={800} h={92}>
-				<Entra at={arriba} dist={100} style={{height: '100%'}}>
-					<Pill texto="VENTAS PARA ARRIBA" lleno size={46} />
-				</Entra>
-			</Caja>
-			<Caja x={300} y={1164} w={480} h={80}>
-				<Entra at={virales} desde="der" dist={220} style={{height: '100%'}}>
-					<Pill texto="VIRALES" size={42} />
-				</Entra>
-			</Caja>
+			<Bloque x={120} y={440} w={840} h={610} at={ini} desde="abajo">
+				<div style={{...vidrio, height: '100%', overflow: 'hidden'}}>
+					<svg width="100%" height="100%" viewBox="0 0 800 660" fill="none">
+						{[120, 240, 360, 480, 600].map((y) => (
+							<path key={y} d={`M50 ${y}H750`} stroke="rgba(255,255,255,0.08)" strokeWidth={2} />
+						))}
+						<polyline points={puntos(0)} stroke={ORO} strokeWidth={38} opacity={0.14} strokeLinecap="round" />
+						<polyline points={puntos(0)} stroke={ORO} strokeWidth={13} strokeLinecap="round" />
+						{[0, 0.33, 0.66].map((d) => {
+							const q = puntoCurva(((frame / 36 + d) % 1) * p);
+							return <circle key={d} cx={q.x} cy={q.y} r={9} fill="#fff" opacity={0.85} />;
+						})}
+						<path d="M-18 -32L40 0L-18 32Z" fill={ORO_SUAVE}
+							transform={`translate(${fin.x} ${fin.y}) rotate(${angulo}) scale(${1 + Math.sin(frame / 6) * 0.08})`} />
+					</svg>
+				</div>
+			</Bloque>
+			<Bloque x={130} y={1080} w={820} h={104} at={arriba} desde="izq" fase={2}>
+				<Pulso><Pill texto="VENTAS PARA ARRIBA" lleno size={50} /></Pulso>
+			</Bloque>
 		</>
 	);
 };
 
-const Contraste: React.FC = () => {
+const PVirales: React.FC = () => {
+	const f = useCurrentFrame();
+	const ini = useAt('virales');
+	return (
+		<>
+			{Array.from({length: 6}, (_, i) => (
+				<Bloque key={i} x={130 + (i % 3) * 280} y={430 + Math.floor(i / 3) * 320} w={260} h={295}
+					at={ini + i * 2} desde={i < 3 ? 'arriba' : 'abajo'} fase={i}>
+					<div style={{...vidrio, ...centrado, height: '100%', gap: 24,
+						borderColor: Math.floor(f / 6) % 6 === i ? ORO : 'rgba(245,185,90,0.22)'}}>
+						<Icono nombre="play" size={88} />
+						<div style={{width: '70%', height: 12, borderRadius: 6, background: 'rgba(245,185,90,0.25)'}}>
+							<div style={{width: `${((f * 3 + i * 17) % 100)}%`, height: '100%', borderRadius: 6, background: ORO}} />
+						</div>
+					</div>
+				</Bloque>
+			))}
+			<Bloque x={270} y={1076} w={540} h={108} at={useAt('virales.rompiendo')} desde="escala">
+				<Pulso><Pill texto="VIRALES" lleno size={60} /></Pulso>
+			</Bloque>
+		</>
+	);
+};
+
+const Lado: React.FC<{icono: NombreIcono; color: string; kicker: string; texto: string}> = ({icono, color, kicker, texto}) => (
+	<div style={{...vidrio, ...centrado, height: '100%', gap: 30, borderColor: color}}>
+		<Icono nombre={icono} color={color} size={180} />
+		<div style={{fontSize: 56, fontWeight: 700, color: GRIS}}>{kicker}</div>
+		<div style={{fontSize: 80, fontWeight: 900, color, lineHeight: 1.15}}>{texto}</div>
+	</div>
+);
+
+const PCaro: React.FC = () => (
+	<>
+		<Bloque x={150} y={440} w={780} h={600} at={useAt('caro')} desde="izq">
+			<Lado icono="equis" color={ROJO} kicker="Afuera" texto="cobran caro" />
+		</Bloque>
+		<Bloque x={230} y={1075} w={620} h={96} at={useAt('caro.ensenar')} fase={2}>
+			<Pill texto="POR ENSEÑARTE ESTO" size={38} />
+		</Bloque>
+	</>
+);
+
+const PAqui: React.FC = () => (
+	<Bloque x={150} y={450} w={780} h={700} at={useAt('aqui')} desde="der">
+		<Pulso><Lado icono="check" color={VERDE} kicker="Aquí" texto="sin gastar nada" /></Pulso>
+	</Bloque>
+);
+
+const POla: React.FC = () => {
+	const f = useCurrentFrame();
+	const ola = (dy: number, fase: number) =>
+		'M' + Array.from({length: 41}, (_, i) => `${i * 22},${dy + Math.sin(i / 4 + f / 7 + fase) * 45}`).join(' L');
+	return (
+		<>
+			<Bloque x={130} y={440} w={820} h={330} at={useAt('ola')} desde="escala">
+				<Serif size={130}>Aprovecha</Serif>
+			</Bloque>
+			<Caja x={100} y={780} w={880} h={260}>
+				<svg width={880} height={260} fill="none" strokeLinecap="round">
+					<path d={ola(90, 0)} stroke={ORO} strokeWidth={12} />
+					<path d={ola(140, 1.4)} stroke={ORO_2} strokeWidth={9} opacity={0.55} />
+					<path d={ola(190, 2.8)} stroke={ORO_SUAVE} strokeWidth={6} opacity={0.3} />
+				</svg>
+			</Caja>
+			<Bloque x={160} y={1070} w={760} h={100} at={useAt('ola.ola')} fase={2}>
+				<Pill texto="ANTES DE QUE PASE LA OLA" size={36} />
+			</Bloque>
+		</>
+	);
+};
+
+const PSigueme: React.FC = () => (
+	<>
+		<Bloque x={180} y={470} w={720} h={180} at={useAt('sigueme')} desde="escala">
+			<Pulso><Pill texto="SÍGUEME" lleno size={90} /></Pulso>
+		</Bloque>
+		<Bloque x={180} y={710} w={720} h={160} at={useAt('sigueme.comenta')} desde="der" fase={2}>
+			<Pill texto="COMENTA" size={72} />
+		</Bloque>
+		<Bloque x={180} y={920} w={720} h={230} at={useAt('sigueme.guia')} fase={4}>
+			<div style={{...vidrio, ...centrado, height: '100%', borderColor: ORO}}>
+				<div style={{...degradadoOro, fontWeight: 900, fontSize: 150}}>GUÍA</div>
+			</div>
+		</Bloque>
+	</>
+);
+
+const PPaso: React.FC = () => {
+	const ini = useAt('paso');
+	const completo = useAt('paso.completo');
+	return (
+		<>
+			{[1, 2, 3].map((n) => (
+				<Bloque key={n} x={170} y={430 + (n - 1) * 190} w={740} h={160} at={ini + (n - 1) * 5}
+					desde={n % 2 ? 'izq' : 'der'} fase={n}>
+					<div style={{...vidrio, display: 'flex', alignItems: 'center', gap: 40, height: '100%', padding: '0 50px',
+						fontSize: 58, fontWeight: 900}}>
+						<span style={{color: ORO, fontFamily: SERIF, fontStyle: 'italic', fontSize: 80}}>{n}</span>
+						<span style={{flex: 1}}>Paso {n}</span>
+						<Icono nombre="check" color={VERDE} size={70} />
+					</div>
+				</Bloque>
+			))}
+			<Bloque x={170} y={1050} w={740} h={110} at={completo} desde="escala">
+				<Pulso><Pill texto="PASO A PASO COMPLETO" lleno size={44} /></Pulso>
+			</Bloque>
+		</>
+	);
+};
+
+const PFinal: React.FC = () => {
+	const ini = useAt('final');
+	return (
+		<>
+			<Bloque x={180} y={450} w={720} h={150} at={ini} desde="izq">
+				<Pulso><Pill texto="SÍGUEME" lleno size={72} /></Pulso>
+			</Bloque>
+			<Bloque x={180} y={640} w={720} h={150} at={ini + 3} desde="der" fase={2}>
+				<Pill texto="COMENTA GUÍA" size={58} />
+			</Bloque>
+			<Bloque x={180} y={850} w={720} h={310} at={useAt('final.gastar')} fase={4}>
+				<Tarjeta icono="check" color={VERDE} texto="Sin gastar nada" size={48} />
+			</Bloque>
+		</>
+	);
+};
+
+const PLANOS: Record<string, React.FC> = {
+	gratis: PGratis, video: PVideo, cien: PCien, sinsub: PSinSub,
+	puedes: PPuedes, hoy: PHoy, ia: PIA,
+	cara: PCara, voz: PVoz, vozia: PVozIA,
+	anim: PAnim, historias: PHistorias, producto: PProducto,
+	ventas: PVentas, virales: PVirales,
+	caro: PCaro, aqui: PAqui,
+	ola: POla, sigueme: PSigueme, paso: PPaso, final: PFinal,
+};
+
+/* ───────────────────────── CÁMARA Y TRANSICIONES ───────────────────────── */
+const ENTRADA = 7;
+const SALIDA = 5;
+
+const Camara: React.FC<{
+	n: number; ini: number; fin: number; tr: Transicion; siguiente?: Transicion; children: React.ReactNode;
+}> = ({n, ini, fin, tr, siguiente, children}) => {
 	const frame = useCurrentFrame();
-	const caro = useAt('contraste.caro');
-	const aqui = useAt('contraste.aqui');
-	const apagar = avance(frame, aqui, 14);
-	const lado = (icono: NombreIcono, color: string, kicker: string, texto: string) => (
-		<div style={{...vidrio, ...centrado, height: '100%', gap: 16, borderColor: color}}>
-			<Icono nombre={icono} color={color} size={90} />
-			<div style={{fontSize: 40, fontWeight: 700, color: GRIS}}>{kicker}</div>
-			<div style={{fontSize: 58, fontWeight: 900, color, lineHeight: 1.15}}>{texto}</div>
-		</div>
-	);
+
+	// Posición de la transición en un frame dado
+	const pose = (f: number) => {
+		const e = n === 0 ? 1 : avance(f, ini, ENTRADA, rapido);
+		const s = siguiente ? avance(f, fin, SALIDA, Easing.in(Easing.cubic)) : 0;
+		let x = 0;
+		let y = 0;
+		let z = 1;
+		if (tr === 'der') x += (1 - e) * 420;
+		if (tr === 'izq') x -= (1 - e) * 420;
+		if (tr === 'abajo') y += (1 - e) * 380;
+		if (tr === 'zoom') z *= 0.78 + 0.22 * e;
+		if (tr === 'alejar') z *= 1.24 - 0.24 * e;
+		if (siguiente === 'der') x -= s * 420;
+		if (siguiente === 'izq') x += s * 420;
+		if (siguiente === 'abajo') y -= s * 380;
+		if (siguiente === 'zoom') z *= 1 + s * 0.22;
+		if (siguiente === 'alejar') z *= 1 - s * 0.2;
+		// el plano saliente se desvanece en 3 frames para que no se encimen los textos
+		const fuera = siguiente ? Math.min(1, Math.max(0, (f - fin) / 3)) : 0;
+		return {x, y, z, opacidad: Math.min(1, e * 1.6) * (1 - fuera)};
+	};
+	const a = pose(frame);
+	const b = pose(frame - 1);
+	// Motion blur direccional según la velocidad
+	const bx = Math.min(30, Math.abs(a.x - b.x) * 0.25);
+	const by = Math.min(30, Math.abs(a.y - b.y) * 0.25);
+	const bz = Math.min(7, Math.abs(a.z - b.z) * 120);
+	const borroso = bx + by + bz > 0.8;
+
+	// Micro-paneo y zoom constantes, alternando el sentido en cada plano
+	const u = interpolate(frame, [ini, fin + SALIDA], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+	const lado = n % 2 ? -1 : 1;
+	const zoom = n % 2 ? 1.07 - 0.065 * u : 1 + 0.07 * u;
+	const panX = lado * (u - 0.5) * 30;
+	const panY = (0.5 - u) * 16;
+
 	return (
 		<>
-			<Titulo escena="contraste" num="06" texto="LA DIFERENCIA" />
-			<Caja x={150} y={440} w={780} h={350}>
-				<Entra at={caro} desde="izq" dist={280} style={{height: '100%'}}>
-					<div style={{height: '100%', opacity: 1 - apagar * 0.55, transform: `scale(${1 - apagar * 0.06})`}}>
-						{lado('equis', ROJO, 'Afuera', 'cobran caro')}
-					</div>
-				</Entra>
-			</Caja>
-			<Caja x={150} y={825} w={780} h={350}>
-				<Entra at={aqui} desde="der" dist={280} style={{height: '100%'}}>
-					{lado('check', VERDE, 'Aquí', 'sin gastar nada')}
-				</Entra>
-			</Caja>
+			{borroso && (
+				<svg width={0} height={0} style={{position: 'absolute'}}>
+					<filter id={`mb-${n}`} x="-20%" y="-20%" width="140%" height="140%">
+						<feGaussianBlur stdDeviation={`${bx + bz} ${by + bz}`} />
+					</filter>
+				</svg>
+			)}
+			<AbsoluteFill
+				style={{
+					opacity: a.opacidad,
+					transformOrigin: '540px 800px',
+					transform: `translate(${a.x + panX}px, ${a.y + panY}px) scale(${a.z * zoom})`,
+					filter: borroso ? `url(#mb-${n})` : undefined,
+				}}
+			>
+				{children}
+			</AbsoluteFill>
 		</>
 	);
 };
 
-const Cierre: React.FC = () => {
-	const escena = useAt('cierre');
-	const sigueme = useAt('cierre.sigueme');
-	const comenta = useAt('cierre.comenta');
-	const paso = useAt('cierre.paso');
-	const arranques = useAt('cierre.arranques');
-	return (
-		<>
-			<Titulo escena="cierre" num="07" texto="TU TURNO" />
-			<Caja x={130} y={430} w={820} h={780}>
-				<Entra at={escena} desde="escala" style={{height: '100%'}}>
-					<div style={{...vidrio, height: '100%', borderColor: ORO,
-						boxShadow: '0 0 100px rgba(245,185,90,0.28), 0 30px 70px rgba(0,0,0,0.6)'}} />
-				</Entra>
-			</Caja>
-			<Caja x={170} y={470} w={740} h={130}>
-				<Entra at={escena + 4} dist={60} style={{height: '100%'}}>
-					<div style={{...centrado, height: '100%', fontFamily: SERIF, fontStyle: 'italic', fontSize: 50,
-						color: ORO_SUAVE}}>Antes de que pase la ola</div>
-				</Entra>
-			</Caja>
-			<Caja x={210} y={630} w={660} h={128}>
-				<Entra at={sigueme} dist={120} style={{height: '100%'}}>
-					<Pill texto="SÍGUEME" lleno size={62} />
-				</Entra>
-			</Caja>
-			<Caja x={210} y={795} w={660} h={128}>
-				<Entra at={comenta} desde="der" dist={220} style={{height: '100%'}}>
-					<Pill texto="COMENTA GUÍA" size={54} />
-				</Entra>
-			</Caja>
-			<Caja x={210} y={960} w={660} h={110}>
-				<Entra at={paso} desde="izq" dist={220} style={{height: '100%'}}>
-					<div style={{...centrado, ...degradadoOro, height: '100%', fontSize: 58, fontWeight: 900}}>
-						PASO A PASO
+const Encabezado: React.FC<{cap: number; at: number}> = ({cap, at}) =>
+	CAPITULOS[cap] ? (
+		<Caja x={110} y={200} w={860} h={170}>
+			<Entra at={at} desde="arriba" dist={80} style={{height: '100%'}}>
+				<div style={{...centrado, height: '100%', gap: 8}}>
+					<div style={{fontFamily: SERIF, fontStyle: 'italic', fontSize: 70, fontWeight: 700, color: ORO}}>
+						{`0${cap}`}
 					</div>
-				</Entra>
-			</Caja>
-			<Caja x={210} y={1085} w={660} h={70}>
-				<Entra at={arranques} dist={50} style={{height: '100%'}}>
-					<div style={{...centrado, height: '100%', fontSize: 34, fontWeight: 700, color: GRIS}}>
-						Arranca sin gastar nada
-					</div>
-				</Entra>
-			</Caja>
-		</>
-	);
-};
-
-const PLANOS: Record<IdEscena, React.FC> = {
-	gancho: Gancho,
-	puedes: Puedes,
-	cara: Cara,
-	formatos: Formatos,
-	ventas: Ventas,
-	contraste: Contraste,
-	cierre: Cierre,
-};
+					<div style={{fontSize: 34, fontWeight: 800, letterSpacing: 6, color: GRIS}}>{CAPITULOS[cap]}</div>
+				</div>
+			</Entra>
+		</Caja>
+	) : null;
 
 /* ───────────────────────── SUBTÍTULOS ───────────────────────── */
 const Subtitulos: React.FC<{paginas: Pagina[]}> = ({paginas}) => {
@@ -805,19 +945,30 @@ const Efecto: React.FC<{archivo: string; seg: number; volumen: number}> = ({arch
 		</Sequence>
 	) : null;
 
-/** Anclas en las que entra un elemento (para el "pop") */
-const POPS = ORDEN.flatMap((id) => Object.keys(GUION[id].pops).map((clave) => `${id}.${clave}`));
-
 /* ───────────────────────── COMPOSICIÓN ───────────────────────── */
-const Fondo: React.FC = () => {
-	const frame = useCurrentFrame();
-	const respiro = 0.9 + 0.1 * Math.sin(frame / 40);
+const azar = (i: number) => {
+	const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+	return v - Math.floor(v);
+};
+
+const Fondo: React.FC<{golpe: number}> = ({golpe}) => {
+	const f = useCurrentFrame();
 	return (
 		<AbsoluteFill style={{background: 'linear-gradient(180deg, #0D0B09, #070605)'}}>
-			<AbsoluteFill style={{opacity: respiro, background:
-				'radial-gradient(ellipse 700px 760px at 540px 820px, rgba(245,185,90,0.24), rgba(229,169,76,0.07) 55%, transparent 100%)'}} />
-			<AbsoluteFill style={{background:
-				'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,0.65) 100%)'}} />
+			<AbsoluteFill style={{opacity: 0.85 + 0.1 * Math.sin(f / 18) + golpe * 0.3,
+				transform: `translate(${Math.sin(f / 47) * 60}px, ${Math.cos(f / 61) * 50}px)`,
+				background: 'radial-gradient(ellipse 700px 760px at 540px 820px, rgba(245,185,90,0.25), rgba(229,169,76,0.07) 55%, transparent 100%)'}} />
+			{/* polvo dorado en suspensión */}
+			{Array.from({length: 30}, (_, i) => {
+				const r = 2 + azar(i + 60) * 4;
+				return (
+					<div key={i} style={{position: 'absolute', width: r * 2, height: r * 2, borderRadius: r, background: ORO,
+						left: azar(i) * ANCHO + Math.sin(f / 30 + i) * 24,
+						top: ALTO - ((azar(i + 30) * ALTO + f * (1.2 + azar(i + 90) * 2.6)) % ALTO),
+						opacity: 0.12 + azar(i + 120) * 0.25}} />
+				);
+			})}
+			<AbsoluteFill style={{background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,0.65) 100%)'}} />
 		</AbsoluteFill>
 	);
 };
@@ -825,35 +976,45 @@ const Fondo: React.FC = () => {
 const ReelVideo: React.FC<Props> = ({datos}) => {
 	const frame = useCurrentFrame();
 	if (!datos) return null;
-	const SALIDA = 9;
+	const cortes = datos.cortes.map((c) => ({...c, ini: Math.round(c.seg * FPS)}));
+
+	let actual = 0;
+	cortes.forEach((c, i) => {
+		if (c.ini <= frame) actual = i;
+	});
+	const cap = cortes[actual].cap;
+	const inicioCap = cortes.find((c) => c.cap === cap)!.ini;
+	const golpe = 1 - avance(frame, cortes[actual].ini, 12);
 
 	return (
 		<Anclas.Provider value={datos.anclas}>
-			<AbsoluteFill style={{fontFamily: SANS, color: '#fff'}}>
-				<Fondo />
+			<AbsoluteFill style={{fontFamily: SANS, color: '#fff', overflow: 'hidden'}}>
+				<Fondo golpe={golpe} />
 				<Audio src={staticFile('voz.wav')} />
-				{ORDEN.map((id, i) => {
-					const ini = Math.round(datos.anclas[id] * FPS);
-					const sig = ORDEN[i + 1];
-					const fin = sig ? Math.round(datos.anclas[sig] * FPS) : Infinity;
-					if (frame < ini || frame >= fin + SALIDA) return null;
-					const salida = sig ? avance(frame, fin, SALIDA) : 0;
-					const Plano = PLANOS[id];
+				{cortes.map((c, n) => {
+					const sig = cortes[n + 1];
+					const fin = sig ? sig.ini : Math.ceil(datos.duracionSeg * FPS);
+					if (frame < c.ini || (sig && frame >= fin + SALIDA)) return null;
+					const Plano = PLANOS[c.id];
 					return (
-						<AbsoluteFill key={id} style={{opacity: 1 - salida,
-							transform: `translateY(${-salida * 90}px)`, filter: salida ? `blur(${salida * 10}px)` : undefined}}>
+						<Camara key={c.id} n={n} ini={c.ini} fin={fin} tr={c.tr} siguiente={sig?.tr}>
 							<Plano />
-						</AbsoluteFill>
+						</Camara>
 					);
 				})}
+				<Encabezado key={cap} cap={cap} at={inicioCap} />
 				<Subtitulos paginas={datos.paginas} />
-				{ORDEN.slice(1).map((id) => (
-					<Efecto key={`corte-${id}`} archivo="sfx/whoosh.mp3" seg={datos.anclas[id]} volumen={0.22} />
+				{cortes.slice(1).map((c) => (
+					<Efecto key={`corte-${c.id}`} archivo="sfx/whoosh.mp3" seg={c.seg} volumen={0.18} />
 				))}
-				{POPS.map((clave) => (
-					<Efecto key={clave} archivo="sfx/pop.mp3" seg={datos.anclas[clave]} volumen={0.18} />
-				))}
-				<Efecto archivo="sfx/success.mp3" seg={datos.anclas['cierre.sigueme']} volumen={0.35} />
+				{Object.entries(datos.anclas)
+					.filter(([clave]) => clave.includes('.'))
+					.map(([clave, seg]) => (
+						<Efecto key={clave} archivo="sfx/pop.mp3" seg={seg} volumen={0.18} />
+					))}
+				{datos.anclas.sigueme !== undefined && (
+					<Efecto archivo="sfx/success.mp3" seg={datos.anclas.sigueme} volumen={0.35} />
+				)}
 			</AbsoluteFill>
 		</Anclas.Provider>
 	);
