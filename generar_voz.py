@@ -1,5 +1,3 @@
-
-
 """
 Genera public/captions.json a partir de TU locución (public/voz.wav).
 NO crea ni modifica audio: voz.wav solo se lee.
@@ -22,48 +20,41 @@ SALIDA = RAIZ / "public" / "captions.json"
 CARPETA_SFX = RAIZ / "public" / "sfx"
 
 GUION = (
-    "Gratis. Sí, todo este video que estás viendo se hizo cien por ciento gratis. "
-    "Sin suscripciones, sin cursos. "
-    "Y lo mejor: tú también puedes hacerlo hoy mismo, sin pagar un centavo, "
-    "solo con inteligencia artificial y herramientas gratuitas. "
-    "¿No quieres mostrar tu cara? No hace falta. ¿No te gusta tu voz? "
-    "Usa una de IA, como esta que estás escuchando. "
-    "Animaciones, subtítulos dinámicos, videos brutales. Haz historias, datos curiosos, "
-    "lo que se te pegue la gana, ¡hasta promocionar lo que tú vendes! "
-    "Y mira lo que pasa con tus ventas: ¡para arriba! "
-    "Porque hoy estos videos con IA están rompiendo las redes. "
-    "Afuera te cobran una fortuna por enseñarte esto, y aquí no. "
-    "Así que aprovecha antes de que pase la ola: sígueme y comenta la palabra guía, "
-    "y te paso el paso a paso completo para que arranques sin gastar nada."
+    "¿Sabías que? El ser humano comparte alrededor del sesenta por ciento de su ADN con una banana. "
+    "¿Sabías que? La Torre Eiffel puede crecer hasta quince centímetros en verano "
+    "porque el calor expande el hierro. "
+    "¿Sabías que? Los tiburones existieron en la Tierra antes que los árboles "
+    "y mucho antes que los dinosaurios. "
+    "¿Cuál te sorprendió más? Comenta el número y sígueme para más datos."
 )
 
 # (id de escena, primeras palabras de la escena) — en orden
 ESCENAS = [
-    ("gancho", "Gratis"),
-    ("puedes", "Y lo mejor"),
-    ("cara", "No quieres mostrar"),
-    ("formatos", "Animaciones"),
-    ("ventas", "Y mira lo que"),
-    ("contraste", "Afuera te cobran"),
-    ("cierre", "Así que aprovecha"),
+    ("adn", "Sabías que El ser humano"),
+    ("eiffel", "Sabías que La Torre Eiffel"),
+    ("tiburones", "Sabías que Los tiburones"),
+    ("cierre", "Cuál te sorprendió más"),
 ]
 
 # (nombre del cue, frase que lo dispara) — en el MISMO orden del guion
 CUES = [
-    ("gratis", "Gratis"), ("cien", "cien por ciento"), ("suscripciones", "sin suscripciones"),
-    ("cursos", "sin cursos"), ("hoy", "hoy mismo"), ("ia", "inteligencia artificial"),
-    ("herramientas", "herramientas gratuitas"), ("cara", "tu cara"), ("voz", "tu voz"),
-    ("vozia", "una de IA"), ("subtitulos", "subtítulos dinámicos"), ("historias", "historias"),
-    ("datos", "datos curiosos"), ("producto", "promocionar"), ("arriba", "para arriba"),
-    ("virales", "rompiendo las redes"), ("caro", "te cobran"), ("aqui", "aquí no"),
-    ("sigueme", "sígueme"), ("comenta", "comenta"), ("paso", "paso a paso"),
-    ("arranques", "arranques"),
+    ("adn", "ADN"),
+    ("banana", "una banana"),
+    ("eiffel", "Torre Eiffel"),
+    ("verano", "en verano"),
+    ("hierro", "el hierro"),
+    ("tiburones", "tiburones"),
+    ("arboles", "los árboles"),
+    ("dinosaurios", "los dinosaurios"),
+    ("comenta", "Comenta el número"),
+    ("sigueme", "sígueme"),
 ]
 
 CLAVES = {
-    "gratis", "suscripciones", "cursos", "inteligencia", "artificial", "herramientas",
-    "cara", "voz", "ia", "historias", "producto", "arriba", "redes", "sigueme",
-    "comenta", "guia", "paso",
+    "sabías", "ser", "humano", "sesenta", "adn", "banana",
+    "torre", "eiffel", "quince", "verano", "calor", "hierro",
+    "tiburones", "tierra", "árboles", "dinosaurios",
+    "sorprendió", "comenta", "número", "sígueme", "datos",
 }
 
 MAX_PALABRAS = 4
@@ -103,7 +94,7 @@ def alinear(oidas, duracion):
     bloques = SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
 
     tiempos = [None] * len(guion)
-    pistas = {}  # tramos donde Whisper oyó algo distinto (ej. "2" en vez de "dos")
+    pistas = {}
     exactas = 0
     for tipo, i1, i2, j1, j2 in bloques:
         if tipo == "equal" or (tipo == "replace" and i2 - i1 == j2 - j1):
@@ -122,7 +113,6 @@ def alinear(oidas, duracion):
             + " ".join(p["text"] for p in oidas)
         )
 
-    # Rellena huecos repartiendo el tiempo según el largo de cada palabra
     i = 0
     while i < len(guion):
         if tiempos[i] is not None:
@@ -145,7 +135,7 @@ def alinear(oidas, duracion):
     palabras, anterior = [], 0.0
     for texto, (ini, fin) in zip(guion, tiempos):
         ini = min(max(ini, anterior), duracion)
-        fin = min(max(fin, ini + 0.06), duracion)
+        fin = min(max(fin, ini + 0.05), duracion)
         anterior = ini
         palabras.append({
             "text": texto,
@@ -172,7 +162,7 @@ def armar_datos(palabras, duracion):
         cursor = buscar(normales, frase, cursor)
         inicios.append(cursor)
 
-    limites = [0.0] + [round(max(0.0, palabras[i]["start"] - 0.12), 3) for i in inicios[1:]]
+    limites = [0.0] + [round(max(0.0, palabras[i]["start"] - 0.05), 3) for i in inicios[1:]]
     limites.append(round(duracion, 3))
     escenas = [
         {"id": nombre, "start": limites[n], "end": limites[n + 1]}
@@ -194,15 +184,16 @@ def armar_datos(palabras, duracion):
             or (i + 1) in inicios
             or len(actual) >= MAX_PALABRAS
             or re.search(r"[.,;:?!…]$", p["text"])
-            or sig["start"] - p["end"] > 0.45
+            or (sig["start"] - p["end"] > 0.35)
             or len(" ".join(w["text"] for w in actual + [sig])) > MAX_LETRAS
         )
         if cortar:
             paginas.append({"start": actual[0]["start"], "end": actual[-1]["end"], "words": actual})
             actual = []
+
     for n, pagina in enumerate(paginas):
         tope = paginas[n + 1]["start"] if n + 1 < len(paginas) else duracion
-        pagina["end"] = round(min(tope, pagina["end"] + 0.6), 3)
+        pagina["end"] = round(min(tope, pagina["end"] + 0.25), 3)
 
     sfx = []
     if CARPETA_SFX.is_dir():
