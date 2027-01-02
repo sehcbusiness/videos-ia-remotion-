@@ -1,4 +1,3 @@
-
 import React from "react";
 import {
   AbsoluteFill,
@@ -1070,8 +1069,6 @@ const safeSfx = (name: string): string | null => {
 
 const SoundTrack: React.FC<{ captions: Captions | null; shots: Shot[] }> = ({ captions, shots }) => {
   const { durationInFrames } = useVideoConfig();
-const SoundTrack: React.FC<{ captions: Captions | null; shots: Shot[] }> = ({ captions, shots }) => {
-  const { durationInFrames } = useVideoConfig();
   return (
     <>
       <Audio src={staticFile("voz.wav")} />
@@ -1091,7 +1088,6 @@ const SoundTrack: React.FC<{ captions: Captions | null; shots: Shot[] }> = ({ ca
     </>
   );
 };
-
 
 /* ───────────────────────────── Composición ──────────────────────────────── */
 
