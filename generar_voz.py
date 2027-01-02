@@ -133,4 +133,79 @@ def alinear(oidas, duracion):
         t = izq
         for k in range(i, j):
             paso = (der - izq) * (len(a[k]) + 1) / total
-            tiempos[k]
+            tiempos[k] = (t, t + paso)
+            t += paso
+        i = j
+
+    resultado = []
+    previo = 0.0
+    for palabra, (inicio, fin) in zip(guion, tiempos):
+        inicio = min(max(inicio, previo), duracion)
+        fin = min(max(fin, inicio + 0.05), duracion)
+        resultado.append({"text": palabra, "start": round(inicio, 3), "end": round(fin, 3)})
+        previo = inicio
+    return resultado
+
+
+def marcar(palabras, lista):
+    """Convierte [(id, frase)] en [{id, start}] buscando cada frase en orden."""
+    limpias = [normalizar(p["text"]) for p in palabras]
+    marcas, desde = [], 0
+    for nombre, frase in lista:
+        buscada = [normalizar(x) for x in frase.split()]
+        n = len(buscada)
+        pos = next((i for i in range(desde, len(limpias) - n + 1) if limpias[i:i + n] == buscada), None)
+        if pos is None:
+            sys.exit(f"ERROR: la frase '{frase}' ({nombre}) no está en GUION en ese orden.")
+        marcas.append({"id": nombre, "start": palabras[pos]["start"]})
+        desde = pos + 1
+    return marcas
+
+
+def paginar(palabras):
+    """Agrupa las palabras en bloques cortos, cortando también en la puntuación."""
+    paginas, actual = [], []
+
+    def cerrar():
+        if actual:
+            paginas.append({
+                "start": actual[0]["start"],
+                "end": actual[-1]["end"],
+                "text": " ".join(p["text"] for p in actual),
+                "words": [{**p, "key": normalizar(p["text"]) in claves} for p in actual],
+            })
+            actual.clear()
+
+    claves = {normalizar(c) for c in CLAVES}
+    for palabra in palabras:
+        largo = len(" ".join(p["text"] for p in actual + [palabra]))
+        if actual and (len(actual) >= MAX_PALABRAS or largo > MAX_LETRAS):
+            cerrar()
+        actual.append(palabra)
+        if palabra["text"][-1] in ".,:;?!":
+            cerrar()
+    cerrar()
+    return paginas
+
+
+def main():
+    if not AUDIO.is_file():
+        sys.exit("ERROR: falta public/voz.wav")
+    oidas, duracion = transcribir()
+    palabras = alinear(oidas, duracion)
+    sfx = sorted(
+        f.name for f in CARPETA_SFX.glob("*") if f.suffix.lower() in {".wav", ".mp3", ".ogg", ".m4a"}
+    ) if CARPETA_SFX.is_dir() else []
+    datos = {
+        "duration": round(duracion, 3),
+        "scenes": marcar(palabras, ESCENAS),
+        "cues": marcar(palabras, CUES),
+        "pages": paginar(palabras),
+        "sfx": sfx,
+    }
+    SALIDA.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"OK: {SALIDA.name} con {len(palabras)} palabras y {duracion:.2f} s")
+
+
+if __name__ == "__main__":
+    main()
