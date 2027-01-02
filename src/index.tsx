@@ -83,22 +83,25 @@ const SCENE_OF: Record<CueId, SceneId> = {
   sigueme: "cierre",
 };
 
-/* Proporción de cada cue sobre el total, usada si falta captions.json */
-const DEFAULT_AT: Record<CueId, number> = {
+/* Tiempos (segundos) medidos en las pausas de voz.wav; se usan si falta captions.json */
+const FALLBACK_DURATION = 36.5;
+
+const DEFAULT_TIMES: Record<CueId, number> = {
   cuarta_vez: 0,
-  comida_nueva: 0.1,
-  cerebro_gancho: 0.18,
-  dopamina: 0.27,
-  senal_falsa: 0.39,
-  circuito: 0.5,
-  notificaciones: 0.61,
-  equipo_nevera: 0.73,
-  equipo_celular: 0.8,
-  comenta: 0.87,
-  sigueme: 0.94,
+  comida_nueva: 4.2,
+  cerebro_gancho: 7.4,
+  dopamina: 10.7,
+  senal_falsa: 17.6,
+  circuito: 21.3,
+  notificaciones: 25.2,
+  equipo_nevera: 28.7,
+  equipo_celular: 31.45,
+  comenta: 33.85,
+  sigueme: 34.8,
 };
 
-const FALLBACK_DURATION = 34;
+/* Finales de pausa de voz.wav: ahí se puede cortar sin partir una frase */
+const PAUSES = [4.19, 7.45, 10.68, 12.25, 15.63, 17.62, 18.9, 21.28, 25.22, 28.69, 31.46, 33.9];
 
 const isRecord = (v: unknown): v is RawRecord =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -140,28 +143,19 @@ const getCueTimes = (c: Captions | null): Record<CueId, number> => {
   const duration = getDuration(c);
   const cues = toTimeMap(c?.cues);
   const scenes = toTimeMap(c?.scenes);
-  const known: (number | null)[] = CUE_ORDER.map((id, i) => {
-    if (i === 0) return 0;
-    if (cues[id] !== undefined) return cues[id];
-    const scene = SCENE_OF[id];
-    const isFirst = SCENE_OF[CUE_ORDER[i - 1]] !== scene;
-    if (isFirst && scenes[scene] !== undefined) return scenes[scene];
-    return null;
-  });
-
   const result = {} as Record<CueId, number>;
   let prev = 0;
   CUE_ORDER.forEach((id, i) => {
-    let t = known[i];
-    if (t === null) {
-      let j = i + 1;
-      while (j < CUE_ORDER.length && known[j] === null) j++;
-      const nextT = j < CUE_ORDER.length ? (known[j] as number) : duration;
-      const a = DEFAULT_AT[CUE_ORDER[i - 1]];
-      const b = j < CUE_ORDER.length ? DEFAULT_AT[CUE_ORDER[j]] : 1;
-      t = prev + ((DEFAULT_AT[id] - a) / (b - a)) * (nextT - prev);
-    }
-    t = Math.min(Math.max(t, prev), duration);
+    const scene = SCENE_OF[id];
+    const opensScene = i === 0 || SCENE_OF[CUE_ORDER[i - 1]] !== scene;
+    /* La primera señal de cada escena arranca cuando empieza la frase de la escena */
+    const raw =
+      i === 0
+        ? 0
+        : (opensScene ? scenes[scene] : undefined) ??
+          cues[id] ??
+          (DEFAULT_TIMES[id] * duration) / FALLBACK_DURATION;
+    const t = Math.min(Math.max(raw, prev), duration);
     result[id] = t;
     prev = t;
   });
@@ -179,7 +173,8 @@ type Shot = {
   cueFrom: number;
 };
 
-const MAX_SHOT = Math.round(4.0 * FPS);
+const MAX_SHOT = Math.round(3.9 * FPS);
+const SNAP = Math.round(0.6 * FPS);
 const MIN_CUE = Math.round(0.75 * FPS);
 
 const buildShots = (c: Captions | null): Shot[] => {
@@ -197,18 +192,29 @@ const buildShots = (c: Captions | null): Shot[] => {
     }
   });
 
+  const pauses = PAUSES.map((t) => Math.round(((t * getDuration(c)) / FALLBACK_DURATION) * FPS));
   const shots: Shot[] = [];
   marks.forEach((m, i) => {
     const end = i + 1 < marks.length ? marks[i + 1].from : total;
     const len = end - m.from;
     const n = Math.max(1, Math.ceil(len / MAX_SHOT));
+    const edges = [m.from];
+    for (let k = 1; k < n; k++) {
+      const even = m.from + Math.round((len * k) / n);
+      /* Si hay una pausa cercana, el corte cae ahí */
+      const near = pauses
+        .filter((f) => Math.abs(f - even) <= SNAP && f > edges[k - 1] + MIN_CUE && f < end - MIN_CUE)
+        .sort((a, b) => Math.abs(a - even) - Math.abs(b - even))[0];
+      edges.push(near ?? even);
+    }
+    edges.push(end);
     for (let k = 0; k < n; k++) {
       shots.push({
         cue: m.cue,
         scene: SCENE_OF[m.cue],
         sub: k,
-        from: m.from + Math.round((len * k) / n),
-        to: m.from + Math.round((len * (k + 1)) / n),
+        from: edges[k],
+        to: edges[k + 1],
         cueFrom: m.from,
       });
     }
@@ -293,7 +299,8 @@ const cameraTransform = (frame: number, shot: Shot, isFirst: boolean, energy: nu
     : (1 - spring({ frame: local, fps: FPS, config: { damping: 16, stiffness: 120 } })) * 0.05;
   const x = a[0] + (b[0] - a[0]) * p + Math.sin(frame / 25) * 5;
   const y = a[1] + (b[1] - a[1]) * p + Math.cos(frame / 31) * 5;
-  const s = a[2] + (b[2] - a[2]) * p + punch + Math.sin(frame / 43) * 0.006;
+  const zoom = a[2] + (b[2] - a[2]) * p + punch + Math.sin(frame / 43) * 0.006;
+  const s = Math.min(1.12, Math.max(0.95, zoom));
   const shake = soft ? 0 : interpolate(local, [0, 7], [6 * energy, 0], { extrapolateRight: "clamp" });
   const sx = Math.sin(frame * 2.1) * shake;
   const sy = Math.cos(frame * 2.7) * shake;
@@ -640,8 +647,8 @@ const NeveraScene: React.FC<SceneProps> = ({ shot, local, cueLocal }) => {
     });
     return (
       <g>
-        <Fridge x={740} y={1400} open={open} />
-        <Person x={320} y={1400} mood={shot.sub === 1 ? "think" : "hope"} pose="reach" />
+        <Fridge x={690} y={1400} open={open} />
+        <Person x={280} y={1400} mood={shot.sub === 1 ? "think" : "hope"} pose="reach" />
         <Clock x={230} y={430} scale={0.92} />
         <Tag x={620} y={450} text={`VEZ #${visit}`} fill={GOLD} size={60} rotate={4} />
       </g>
@@ -652,8 +659,8 @@ const NeveraScene: React.FC<SceneProps> = ({ shot, local, cueLocal }) => {
     const surprised = shot.sub === 0 && local < 24;
     return (
       <g>
-        <Fridge x={740} y={1400} open={1} />
-        <Person x={320} y={1400} mood={surprised ? "surprise" : "sad"} pose={surprised ? "up" : "idle"} />
+        <Fridge x={690} y={1400} open={1} />
+        <Person x={280} y={1400} mood={surprised ? "surprise" : "sad"} pose={surprised ? "up" : "idle"} />
         <g transform={`translate(660 840) scale(${pop(cueLocal, 5)}) rotate(-8)`}>
           <Tag x={0} y={0} text="LO MISMO" fill={RED} size={54} />
         </g>
@@ -666,15 +673,15 @@ const NeveraScene: React.FC<SceneProps> = ({ shot, local, cueLocal }) => {
 
   return (
     <g>
-      <Fridge x={760} y={1400} open={0.7 + Math.sin(frame / 10) * 0.25} />
-      <Person x={320} y={1400} mood="think" pose="think" />
-      <circle cx={420} cy={600} r={22} fill="white" {...line} />
-      <circle cx={470} cy={535} r={36} fill="white" {...line} />
-      <g transform={`translate(560 380) scale(${pop(cueLocal)})`}>
+      <Fridge x={710} y={1400} open={0.7 + Math.sin(frame / 10) * 0.25} />
+      <Person x={280} y={1400} mood="think" pose="think" />
+      <circle cx={400} cy={680} r={20} fill="white" {...line} />
+      <circle cx={425} cy={625} r={30} fill="white" {...line} />
+      <g transform={`translate(540 470) scale(${pop(cueLocal) * 0.88})`}>
         <ellipse rx={215} ry={160} fill="white" {...line} />
         <Brain x={0} y={0} scale={0.45} mood="think" />
       </g>
-      <g transform={`translate(660 575) scale(${pop(cueLocal, 8)})`}>
+      <g transform={`translate(700 660) scale(${pop(cueLocal, 8)})`}>
         <Tag x={0} y={0} text="¿POR QUÉ?" fill={GOLD} size={50} rotate={6} />
       </g>
     </g>
@@ -788,7 +795,7 @@ const CelularScene: React.FC<SceneProps> = ({ shot, cueLocal }) => {
         );
       })}
       <Clock x={220} y={350} scale={0.78} />
-      <Tag x={660} y={450} text="CADA 2 MIN" fill={RED} size={52} rotate={4} />
+      <Tag x={600} y={370} text="CADA 2 MIN" fill={RED} size={52} rotate={4} />
     </g>
   );
 };
@@ -838,7 +845,7 @@ const CierreScene: React.FC<SceneProps & { sinceClose: number }> = ({ shot, cueL
 
   return (
     <g>
-      <Person x={540} y={800} scale={0.68} mood={shot.cue === "sigueme" ? "happy" : "hope"} pose={shot.cue === "sigueme" ? "up" : "idle"} />
+      <Person x={540} y={800} scale={0.6} mood={shot.cue === "sigueme" ? "happy" : "hope"} pose={shot.cue === "sigueme" ? "up" : "idle"} />
       <Card x={290} n="1" label="REVISO|LA NEVERA" color="#BDF0FF" active={shot.cue === "equipo_nevera" || (both && turn === 0)} enter={soft(0)}>
         <Fridge x={0} y={105} open={0.5 + Math.sin(frame / 14) * 0.4} scale={0.38} />
       </Card>
@@ -846,12 +853,12 @@ const CierreScene: React.FC<SceneProps & { sinceClose: number }> = ({ shot, cueL
         <Phone x={0} y={-60} scale={0.44} count={3} />
       </Card>
       {shot.cue === "comenta" ? (
-        <g transform={`translate(540 250) scale(${pop(cueLocal)})`}>
+        <g transform={`translate(540 220) scale(${pop(cueLocal)})`}>
           <Tag x={0} y={0} text="COMENTA 1 O 2" fill="white" size={62} />
         </g>
       ) : null}
       {shot.cue === "sigueme" ? (
-        <g transform={`translate(540 250) scale(${pop(cueLocal) * (1 + Math.sin(frame / 8) * 0.03)})`}>
+        <g transform={`translate(540 220) scale(${pop(cueLocal) * (1 + Math.sin(frame / 8) * 0.03)})`}>
           <Tag x={0} y={0} text="SÍGUEME  +" fill={GOLD} size={74} />
         </g>
       ) : null}
