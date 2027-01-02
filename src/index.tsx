@@ -4,7 +4,9 @@ import {
   Audio,
   CalculateMetadataFunction,
   Composition,
+  Easing,
   getRemotionEnvironment,
+  interpolate,
   registerRoot,
   Sequence,
   spring,
@@ -124,21 +126,43 @@ const ink = (width = 10) => ({
   strokeLinecap: "round" as const,
 });
 
-type SceneProps = { from: number; cues: Cues };
+type SceneProps = { from: number; end: number; cues: Cues };
+
+const ease = Easing.inOut(Easing.cubic);
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, v));
+
+// Curva de ritmo: arranca suave, acelera en el desarrollo y frena al final.
+// Se acumula cuadro a cuadro para que los cambios de velocidad no den saltos.
+const buildMotion = (total: number, fps: number) => {
+  const out: number[] = [0];
+  const ramp = fps * 2.5;
+  for (let f = 1; f <= total + fps; f++) {
+    const up = ease(clamp(f / ramp, 0, 1));
+    const down = ease(clamp((total - f) / ramp, 0, 1));
+    out.push(out[f - 1] + 0.45 + 0.85 * Math.min(up, down));
+  }
+  return out;
+};
+
+const MotionContext = React.createContext<number[]>([]);
 
 // Tiempo global: dentro de <Sequence> el frame es relativo a la escena.
 const useClock = (from: number) => {
   const local = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const frame = local + from;
-  const t = frame / fps;
+  const motion = React.useContext(MotionContext);
+  const real = local + from;
+  const t = real / fps;
+  // `frame` es el reloj de los movimientos continuos (con la curva de ritmo).
+  const frame = motion[real] ?? real;
 
   // 0 antes del cue y 1 al aparecer, con rebote.
   const enter = (cue: number | undefined) => {
     const start = typeof cue === "number" ? Math.round(cue * fps) : from;
-    if (frame < start) return 0;
+    if (real < start) return 0;
     return spring({
-      frame: frame - start,
+      frame: real - start,
       fps,
       config: { damping: 9, stiffness: 170, mass: 0.7 },
     });
@@ -170,6 +194,40 @@ const Pop: React.FC<{
     {children}
   </g>
 );
+
+type Shot = { t: number; x: number; y: number; z: number };
+
+const shot = (t: number, x: number, y: number, z: number): Shot => ({ t, x, y, z });
+const wide = (t: number, z = 1) => shot(t, 540, 800, z);
+
+// Cámara viva: interpola entre planos y nunca muestra fuera del lienzo.
+const Camera: React.FC<{
+  t: number;
+  frame: number;
+  shots: Shot[];
+  children: React.ReactNode;
+}> = ({ t, frame, shots, children }) => {
+  // Fuerza tiempos crecientes aunque dos cues vengan muy juntos.
+  const times: number[] = [];
+  shots.forEach((k, i) => {
+    times.push(i === 0 ? k.t : Math.max(k.t, times[i - 1] + 1 / 30));
+  });
+  const at = (key: "x" | "y" | "z") =>
+    interpolate(
+      t,
+      times,
+      shots.map((k) => k[key]),
+      { easing: ease, extrapolateLeft: "clamp", extrapolateRight: "clamp" },
+    );
+  const z = at("z") * (1.012 + 0.008 * Math.sin(frame / 23));
+  const x = clamp(at("x") + Math.sin(frame / 31) * 6, 540 / z, 1080 - 540 / z);
+  const y = clamp(at("y") + Math.cos(frame / 27) * 6, 800 / z, 1920 - 1120 / z);
+  return (
+    <g transform={`translate(540 800) scale(${z}) translate(${-x} ${-y})`}>
+      {children}
+    </g>
+  );
+};
 
 const starPoints = (
   cx: number,
@@ -329,7 +387,9 @@ const Character: React.FC<{
   const bob = Math.sin(frame / 8) * 10;
   const wave = Math.sin(frame / 5) * 22;
   return (
-    <g transform={`translate(${x} ${y + bob})`}>
+    <g
+      transform={`translate(${x} ${y + bob}) rotate(${Math.sin(frame / 17) * 2.5}) scale(${1 + Math.sin(frame / 11) * 0.015})`}
+    >
       <path d="M-70 300 L-85 420 M70 300 L85 420" fill="none" {...ink(40)} />
       <path d="M-130 150 Q-210 190 -215 270" fill="none" {...ink(36)} />
       <g transform={`rotate(${wave} 125 150)`}>
@@ -386,8 +446,13 @@ const Helix: React.FC<{ frame: number }> = ({ frame }) => (
   </g>
 );
 
-const AdnScene: React.FC<SceneProps> = ({ from, cues }) => {
-  const { frame, t, enter, bump, during } = useClock(from);
+const AdnScene: React.FC<SceneProps & { hookEnd: number }> = ({
+  from,
+  end,
+  cues,
+  hookEnd,
+}) => {
+  const { local, frame, t, fps, enter, bump, during } = useClock(from);
   const card = enter(cues.adn);
   const banana = enter(cues.banana);
   const mood: Mood = during(cues.banana, 0.9)
@@ -398,8 +463,40 @@ const AdnScene: React.FC<SceneProps> = ({ from, cues }) => {
         ? "shock"
         : "happy";
 
+  const start = from / fps;
+  const adnAt = cues.adn ?? start + 1.6;
+  const bananaAt = cues.banana ?? adnAt + 1.5;
+  const outAt = clamp(bananaAt + 1.3, bananaAt + 0.45, Math.max(bananaAt + 0.45, end - 1.2));
+  const shots: Shot[] = [
+    wide(start, 1.12),
+    wide(Math.min(hookEnd, adnAt - 0.15)),
+    wide(adnAt - 0.1, 1.04),
+    shot(adnAt + 0.45, 540, 470, 1.33),
+    shot(bananaAt - 0.1, 540, 470, 1.39),
+    shot(bananaAt + 0.45, 760, 960, 1.48),
+    shot(outAt, 760, 960, 1.55),
+    wide(Math.min(outAt + 0.75, end - 0.15)),
+    wide(end, 1.04),
+  ];
+
+  // Gancho: el personaje entra cuando el título ya golpeó la pantalla.
+  const enterAt = Math.round(hookEnd * 0.45 * fps);
+  const arrive = spring({
+    frame: Math.max(0, local - enterAt),
+    fps,
+    config: { damping: 10, stiffness: 150 },
+  });
+  const title = spring({
+    frame: local + 2,
+    fps,
+    config: { damping: 9, stiffness: 190, mass: 0.7 },
+  });
+  const leave = ease(clamp((t - hookEnd) / 0.4, 0, 1));
+  const shake = Math.exp(-7 * t) * Math.sin(t * 60) * 22;
+
   return (
     <Stage id="bg-adn" top="#6A2CF5" bottom="#FF5E7E">
+      <Camera t={t} frame={frame} shots={shots}>
       <Rays frame={frame} cx={540} cy={920} />
       <Sparkles frame={frame} color={GOLD} />
       <ellipse cx={540} cy={1330} rx={620} ry={110} fill="#3D1791" {...ink(12)} />
@@ -413,9 +510,17 @@ const AdnScene: React.FC<SceneProps> = ({ from, cues }) => {
         <Helix frame={frame} />
       </Pop>
 
-      <Pop x={320} y={1270} s={1 + 0.09 * bump(cues.adn) + 0.09 * bump(cues.banana)}>
-        <Character x={320} y={890} frame={frame} mood={mood} shirt="#21C7A8" />
-      </Pop>
+      <g transform={`translate(${(1 - arrive) * -620} ${(1 - arrive) * 260})`}>
+        <Pop x={320} y={1270} s={1 + 0.09 * bump(cues.adn) + 0.09 * bump(cues.banana)}>
+          <Character
+            x={320}
+            y={890}
+            frame={frame}
+            mood={t < hookEnd + 0.4 ? "shock" : mood}
+            shirt="#21C7A8"
+          />
+        </Pop>
+      </g>
 
       <Impact cue={cues.banana} t={t} x={780} y={980} size={300} />
       <Pop
@@ -437,24 +542,65 @@ const AdnScene: React.FC<SceneProps> = ({ from, cues }) => {
         <circle cx={869} cy={1035} r={13} fill={INK} />
         <path d="M815 1120 Q870 1145 895 1090" fill="none" {...ink(10)} />
       </Pop>
+      </Camera>
+
+      {leave < 1 && (
+        <g transform={`translate(${shake} ${-leave * 1100})`}>
+          <Pop x={540} y={540} s={1.22 - 0.22 * title} r={-5 + Math.sin(frame / 5) * 2}>
+            <polygon
+              points={starPoints(540, 540, 570, 400, 18)}
+              fill="#FF2D55"
+              {...ink(16)}
+              transform={`rotate(${frame * 1.4} 540 540)`}
+            />
+            <Label x={540} y={440} size={170} stroke={34} width={760}>
+              ¿SABÍAS
+            </Label>
+            <Label x={540} y={640} size={220} fill={GOLD} stroke={38} width={700}>
+              QUÉ?
+            </Label>
+          </Pop>
+        </g>
+      )}
     </Stage>
   );
 };
 
 /* ───────────────────────── Escena Eiffel ───────────────────────── */
 
-const EiffelScene: React.FC<SceneProps> = ({ from, cues }) => {
-  const { frame, t, enter, bump } = useClock(from);
+const EiffelScene: React.FC<SceneProps> = ({ from, end, cues }) => {
+  const { frame, t, fps, enter, bump } = useClock(from);
   const heat = enter(cues.verano);
   const iron = enter(cues.hierro);
   const badge = enter(cues.eiffel);
-  const grow = 1 + 0.06 * Math.min(1.1, iron) + 0.03 * bump(cues.eiffel);
+  const start = from / fps;
+  const eiffelAt = cues.eiffel ?? start + 0.6;
+  const summerAt = cues.verano ?? eiffelAt + 1.3;
+  const ironAt = cues.hierro ?? summerAt + 1.3;
+  const outAt = clamp(ironAt + 1, ironAt + 0.45, Math.max(ironAt + 0.45, end - 1.2));
+  const shots: Shot[] = [
+    wide(start, 1.08),
+    wide(eiffelAt - 0.15),
+    shot(eiffelAt + 0.5, 480, 690, 1.26),
+    shot(summerAt + 0.4, 480, 620, 1.3),
+    shot(ironAt + 0.4, 460, 680, 1.24),
+    shot(outAt, 460, 640, 1.28),
+    wide(Math.min(outAt + 0.8, end - 0.15)),
+    wide(end, 1.05),
+  ];
+  // Estiramiento visible: un poco al nombrarla y el resto con el calor.
+  const stretch =
+    0.04 * ease(clamp((t - eiffelAt) / 0.8, 0, 1)) +
+    0.1 * ease(clamp((t - summerAt) / Math.max(0.5, ironAt - summerAt + 0.6), 0, 1));
+  const grow = 1 + stretch + 0.025 * bump(cues.eiffel) + 0.025 * bump(cues.hierro);
+  const topY = 1260 - 960 * grow;
   const mercury = 180 + 300 * Math.min(1.08, heat);
   const cloudX = (base: number, speed: number) =>
     ((base + frame * speed) % 1500) - 200;
 
   return (
     <Stage id="bg-eiffel" top="#1EA7FF" bottom="#FFE3A3">
+      <Camera t={t} frame={frame} shots={shots}>
       <Rays frame={frame} cx={200} cy={300} />
 
       <Pop x={200} y={300} s={1 + 0.2 * bump(cues.verano) + 0.03 * Math.sin(frame / 6)}>
@@ -487,7 +633,9 @@ const EiffelScene: React.FC<SceneProps> = ({ from, cues }) => {
       <path d="M0 1270 Q270 1180 540 1250 Q800 1320 1080 1220 L1080 1920 L0 1920 Z" fill="#46C95B" {...ink(14)} />
 
       <Impact cue={cues.eiffel} t={t} x={450} y={600} size={320} />
-      <g transform={`translate(450 1260) scale(1 ${grow}) translate(-450 -1260)`}>
+      <g
+        transform={`translate(450 1260) rotate(${Math.sin(frame / 20) * 0.8}) scale(1 ${grow}) translate(-450 -1260)`}
+      >
         <path
           d="M150 1260 Q345 1030 405 640 L428 420 L472 420 L495 640 Q555 1030 750 1260 L610 1260 Q560 1090 450 1090 Q340 1090 290 1260 Z"
           fill="#B66A45"
@@ -505,6 +653,33 @@ const EiffelScene: React.FC<SceneProps> = ({ from, cues }) => {
         <path d={`M450 302 L525 ${318 + Math.sin(frame / 4) * 8} L450 345 Z`} fill="#FF3B4E" {...ink(9)} />
       </g>
 
+      {/* Altura original frente a la nueva */}
+      <line x1={470} y1={300} x2={720} y2={300} {...ink(8)} strokeDasharray="20 22" />
+      {stretch > 0.015 && (
+        <g>
+          <path d={`M690 300 L690 ${topY}`} fill="none" {...ink(30)} />
+          <path d={`M690 300 L690 ${topY}`} fill="none" stroke={GOLD} strokeWidth={14} />
+          <polygon points={`690,${topY - 32} 655,${topY + 20} 725,${topY + 20}`} fill={GOLD} {...ink(9)} />
+        </g>
+      )}
+
+      {/* Ondas de calor */}
+      {heat > 0 &&
+        [180, 300, 600, 720].map((x, i) => {
+          const y = 1180 - ((frame * 4 + i * 97) % 420);
+          return (
+            <path
+              key={x}
+              d={`M${x} ${y} q35 -40 0 -80 q-35 -40 0 -80`}
+              fill="none"
+              stroke="#FF6A1A"
+              strokeWidth={15}
+              strokeLinecap="round"
+              opacity={0.75 * Math.min(1, heat)}
+            />
+          );
+        })}
+
       {/* Termómetro */}
       <Pop x={880} y={1100} s={1 + 0.1 * bump(cues.verano)}>
         <rect x={838} y={550} width={84} height={560} rx={42} fill="#FFFFFF" {...ink(13)} />
@@ -515,9 +690,9 @@ const EiffelScene: React.FC<SceneProps> = ({ from, cues }) => {
         ))}
       </Pop>
 
-      <Pop x={820} y={450} s={badge * (1 + 0.15 * bump(cues.eiffel) + 0.15 * bump(cues.hierro))} r={-6}>
-        <rect x={650} y={385} width={350} height={130} rx={36} fill={GOLD} {...ink(13)} />
-        <Label x={825} y={452} size={78} width={290}>
+      <Pop x={680} y={450} s={badge * (1 + 0.15 * bump(cues.eiffel) + 0.15 * bump(cues.hierro))} r={-6}>
+        <rect x={520} y={385} width={320} height={130} rx={36} fill={GOLD} {...ink(13)} />
+        <Label x={680} y={452} size={76} width={260}>
           +15 CM
         </Label>
       </Pop>
@@ -541,6 +716,7 @@ const EiffelScene: React.FC<SceneProps> = ({ from, cues }) => {
       </Pop>
 
       <Sparkles frame={frame} />
+      </Camera>
     </Stage>
   );
 };
@@ -551,17 +727,24 @@ const Shark: React.FC<{ frame: number; squint: boolean }> = ({
   frame,
   squint,
 }) => {
-  const tail = Math.sin(frame / 5) * 12;
+  // Onda que recorre el cuerpo: casi nula en la cabeza y amplia en la cola.
+  const w = (x: number) =>
+    Math.sin(frame / 5 + x / 150) * 38 * clamp((820 - x) / 620, 0, 1);
+  const p = (x: number, y: number) => `${x} ${y + w(x)}`;
+  const tail = Math.sin(frame / 5 + 1) * 16;
+  const jaw = 1 + Math.sin(frame / 6) * 0.08;
   return (
     <g>
-      <g transform={`rotate(${tail} 250 560)`}>
-        <path d="M265 560 L90 390 Q150 560 105 720 Z" fill="#5D7C99" {...ink(14)} />
+      <g transform={`translate(0 ${w(240)}) rotate(${tail} 250 560)`}>
+        <path d="M285 560 L90 390 Q150 560 105 720 Z" fill="#5D7C99" {...ink(14)} />
       </g>
-      <path d="M500 430 L610 250 Q640 360 700 440 Z" fill="#5D7C99" {...ink(14)} />
-      <path d="M220 560 Q450 320 780 430 Q980 500 990 580 Q900 760 620 750 Q390 730 220 560 Z" fill="#7FA6C4" {...ink(15)} />
-      <path d="M390 665 Q620 680 975 600 Q890 750 630 745 Q490 735 390 665 Z" fill="#F2F7FA" {...ink(10)} />
-      <path d="M690 610 Q820 650 940 585 Q900 715 790 710 Q720 695 690 610 Z" fill="#8C1730" {...ink(12)} />
-      <path d="M710 622 L735 665 L760 636 L790 678 L820 641 L850 670 L875 625 L900 645 L922 598" fill="#FFFFFF" {...ink(8)} />
+      <path d={`M${p(500, 430)} L${p(610, 250)} Q${p(640, 360)} ${p(700, 440)} Z`} fill="#5D7C99" {...ink(14)} />
+      <path d={`M${p(220, 560)} Q${p(450, 320)} ${p(780, 430)} Q980 500 990 580 Q900 760 ${p(620, 750)} Q${p(390, 730)} ${p(220, 560)} Z`} fill="#7FA6C4" {...ink(15)} />
+      <path d={`M${p(390, 665)} Q${p(620, 680)} 975 600 Q890 750 ${p(630, 745)} Q${p(490, 735)} ${p(390, 665)} Z`} fill="#F2F7FA" {...ink(10)} />
+      <g transform={`translate(690 610) scale(1 ${jaw}) translate(-690 -610)`}>
+        <path d="M690 610 Q820 650 940 585 Q900 715 790 710 Q720 695 690 610 Z" fill="#8C1730" {...ink(12)} />
+        <path d="M710 622 L735 665 L760 636 L790 678 L820 641 L850 670 L875 625 L900 645 L922 598" fill="#FFFFFF" {...ink(8)} />
+      </g>
       {squint ? (
         <path d="M745 465 L815 500 L745 535" fill="none" {...ink(17)} />
       ) : (
@@ -572,7 +755,9 @@ const Shark: React.FC<{ frame: number; squint: boolean }> = ({
         </g>
       )}
       <path d="M725 420 L850 455" fill="none" {...ink(17)} />
-      <path d="M530 680 Q520 820 400 870 Q430 750 440 665 Z" fill="#5D7C99" {...ink(13)} />
+      <g transform={`translate(0 ${w(500)}) rotate(${Math.sin(frame / 5) * 14} 500 670)`}>
+        <path d="M530 680 Q520 820 400 870 Q430 750 440 665 Z" fill="#5D7C99" {...ink(13)} />
+      </g>
       <path d="M590 540 Q560 600 590 650 M640 545 Q610 605 640 655" fill="none" {...ink(9)} />
     </g>
   );
@@ -585,27 +770,47 @@ const TimelineNode: React.FC<{
   years: string;
   name: string;
   children: React.ReactNode;
-}> = ({ x, s, color, years, name, children }) => (
-  <Pop x={x} y={1050} s={s}>
+  frame: number;
+}> = ({ x, s, color, years, name, children, frame }) => (
+  <Pop x={x} y={1050 + Math.sin(frame / 9 + x) * 7} s={s} r={Math.sin(frame / 13 + x) * 2}>
     <circle cx={x} cy={1050} r={118} fill={color} {...ink(14)} />
     {children}
     <Label x={x} y={912} size={44} fill={GOLD}>
       {years}
     </Label>
-    <Label x={x} y={1212} size={40} width={270}>
+    <Label x={x} y={1212} size={42} width={300}>
       {name}
     </Label>
   </Pop>
 );
 
-const SharksScene: React.FC<SceneProps> = ({ from, cues }) => {
-  const { frame, t, enter, bump, during } = useClock(from);
+const SharksScene: React.FC<SceneProps> = ({ from, end, cues }) => {
+  const { frame, t, fps, enter, bump, during } = useClock(from);
   const first = enter(cues.tiburones);
   const second = enter(cues.arboles);
   const third = enter(cues.dinosaurios);
 
+  const start = from / fps;
+  const sharkAt = cues.tiburones ?? start + 0.6;
+  const treeAt = cues.arboles ?? sharkAt + 1.4;
+  const dinoAt = cues.dinosaurios ?? treeAt + 1.4;
+  const shots: Shot[] = [
+    wide(start, 1.08),
+    wide(sharkAt - 0.15),
+    shot(sharkAt + 0.45, 570, 720, 1.1),
+    shot(treeAt - 0.1, 510, 720, 1.11),
+    shot(treeAt + 0.4, 540, 900, 1.22),
+    shot(dinoAt - 0.1, 540, 900, 1.24),
+    shot(dinoAt + 0.35, 760, 940, 1.3),
+    shot(dinoAt + 0.7, 760, 940, 1.32),
+    // Plano general final: los tres puestos quedan a la vista.
+    wide(Math.min(dinoAt + 1.3, end - 0.2)),
+    wide(end, 1.02),
+  ];
+
   return (
     <Stage id="bg-sea" top="#12C6D8" bottom="#062A6B">
+      <Camera t={t} frame={frame} shots={shots}>
       <g opacity={0.14}>
         {[100, 400, 730].map((x, i) => (
           <polygon
@@ -635,10 +840,6 @@ const SharksScene: React.FC<SceneProps> = ({ from, cues }) => {
         );
       })}
 
-      <Label x={540} y={190} size={68} fill={GOLD} stroke={16} width={800}>
-        ¿QUIÉN LLEGÓ PRIMERO?
-      </Label>
-
       <Impact cue={cues.tiburones} t={t} x={600} y={540} size={380} />
       <g transform={`translate(${Math.sin(frame / 18) * 35} ${Math.sin(frame / 10) * 18})`}>
         <Pop x={540} y={560} s={1 + 0.13 * bump(cues.tiburones) + 0.06 * bump(cues.dinosaurios)}>
@@ -649,33 +850,51 @@ const SharksScene: React.FC<SceneProps> = ({ from, cues }) => {
       <line x1={180} y1={1050} x2={900} y2={1050} stroke={INK} strokeWidth={34} strokeLinecap="round" />
       <line x1={180} y1={1050} x2={900} y2={1050} stroke="#FFFFFF" strokeWidth={14} strokeLinecap="round" />
 
-      <TimelineNode x={180} s={first * (1 + 0.15 * bump(cues.tiburones))} color="#39B8FF" years="~450 M" name="1. TIBURONES">
+      <TimelineNode frame={frame} x={180} s={first * (1 + 0.15 * bump(cues.tiburones))} color="#39B8FF" years="~450 M" name="1. TIBURONES">
         <path d="M95 1075 Q170 990 275 1060 Q200 1110 95 1075 Z M165 1030 L200 970 L220 1035 Z M110 1072 L80 1025 L85 1115 Z" fill="#7FA6C4" {...ink(9)} />
         <circle cx={235} cy={1052} r={9} fill={INK} />
       </TimelineNode>
 
       <Impact cue={cues.arboles} t={t} x={540} y={1050} size={170} />
-      <TimelineNode x={540} s={second * (1 + 0.18 * bump(cues.arboles))} color="#FFF0B8" years="~385 M" name="2. ÁRBOLES">
+      <TimelineNode frame={frame} x={540} s={second * (1 + 0.18 * bump(cues.arboles))} color="#FFF0B8" years="~385 M" name="2. ÁRBOLES">
         <rect x={522} y={1060} width={36} height={85} fill="#8A5A2B" {...ink(9)} />
         <path d="M470 1080 Q430 1020 495 1010 Q490 945 545 960 Q610 945 590 1010 Q650 1030 605 1080 Q540 1110 470 1080 Z" fill="#2FBF4F" {...ink(10)} />
       </TimelineNode>
 
       <Impact cue={cues.dinosaurios} t={t} x={900} y={1050} size={170} />
-      <TimelineNode x={900} s={third * (1 + 0.18 * bump(cues.dinosaurios))} color="#FF9A76" years="~230 M" name="3. DINOS">
+      <TimelineNode frame={frame} x={900} s={third * (1 + 0.18 * bump(cues.dinosaurios))} color="#FF9A76" years="~230 M" name="3. DINOSAURIOS">
         <path d="M815 1090 Q865 1075 880 1035 L905 985 Q955 965 975 1000 L965 1030 L930 1032 L945 1070 L935 1130 L915 1130 L910 1095 L885 1095 L875 1130 L855 1130 L858 1085 Z" fill="#54C64A" {...ink(9)} />
         <circle cx={942} cy={1000} r={8} fill={INK} />
       </TimelineNode>
 
       <Sparkles frame={frame} />
+      </Camera>
+
+      <Pop x={540} y={190} s={1 + 0.025 * Math.sin(frame / 8)}>
+        <Label x={540} y={190} size={68} fill={GOLD} stroke={16} width={800}>
+          ¿QUIÉN LLEGÓ PRIMERO?
+        </Label>
+      </Pop>
     </Stage>
   );
 };
 
 /* ───────────────────────── Escena cierre ───────────────────────── */
 
-const ClosingScene: React.FC<SceneProps> = ({ from, cues }) => {
+const ClosingScene: React.FC<SceneProps> = ({ from, end, cues }) => {
   const { local, frame, t, enter, bump, during } = useClock(from);
   const { fps } = useVideoConfig();
+  const start = from / fps;
+  const commentAt = cues.comenta ?? start + 1.5;
+  const followAt = cues.sigueme ?? commentAt + 1.5;
+  const shots: Shot[] = [
+    wide(start, 1.1),
+    wide(start + 0.8),
+    shot(commentAt - 0.2, 540, 760, 1.04),
+    shot(commentAt + 0.5, 540, 860, 1.08),
+    shot(followAt + 0.5, 540, 900, 1.07),
+    wide(end),
+  ];
   const intro = spring({ frame: local, fps, config: { damping: 11, stiffness: 160 } });
   const comment = enter(cues.comenta);
   const follow = enter(cues.sigueme);
@@ -684,6 +903,7 @@ const ClosingScene: React.FC<SceneProps> = ({ from, cues }) => {
 
   return (
     <Stage id="bg-end" top="#FF7A1A" bottom="#8B1EC9">
+      <Camera t={t} frame={frame} shots={shots}>
       <Rays frame={frame} cx={540} cy={520} />
       <Sparkles frame={frame} color={GOLD} />
 
@@ -730,6 +950,7 @@ const ClosingScene: React.FC<SceneProps> = ({ from, cues }) => {
           SÍGUEME PARA MÁS DATOS
         </Label>
       </Pop>
+      </Camera>
     </Stage>
   );
 };
@@ -762,11 +983,13 @@ const Subtitles: React.FC<{ pages: Page[] }> = ({ pages }) => {
         flexWrap: "wrap",
         alignContent: "center",
         justifyContent: "center",
-        columnGap: 26,
-        rowGap: 8,
+        columnGap: 40,
+        rowGap: 14,
       }}
     >
       {page.words.map((word, i) => {
+        const text = word.text.trim();
+        if (!text) return null;
         const active = currentTime >= word.start && currentTime <= word.end;
         const progress = active
           ? spring({
@@ -776,7 +999,9 @@ const Subtitles: React.FC<{ pages: Page[] }> = ({ pages }) => {
               durationInFrames: 6,
             })
           : 0;
-        const boost = word.highlight ? 0.18 : 0.11;
+        // El crecimiento se limita según el largo para no invadir la palabra vecina.
+        const boost = Math.min(word.highlight ? 0.13 : 0.09, 30 / (text.length * 55));
+        const fontSize = Math.min(76, Math.floor(1300 / Math.max(1, text.length)));
         return (
           <span
             key={`${word.start}-${i}`}
@@ -784,17 +1009,17 @@ const Subtitles: React.FC<{ pages: Page[] }> = ({ pages }) => {
               display: "inline-block",
               fontFamily: FONT,
               fontWeight: 900,
-              fontSize: 76,
+              fontSize,
               lineHeight: 1.15,
               textTransform: "uppercase",
               color: active ? GOLD : "#FFFFFF",
               WebkitTextStroke: `16px ${INK}`,
               paintOrder: "stroke fill",
               textShadow: "0 9px 0 rgba(11,11,15,0.55)",
-              transform: `scale(${1 + boost * progress})`,
+              transform: `translateY(${-8 * progress}px) scale(${1 + boost * progress})`,
             }}
           >
-            {word.text.trim()}
+            {text}
           </span>
         );
       })}
@@ -804,34 +1029,81 @@ const Subtitles: React.FC<{ pages: Page[] }> = ({ pages }) => {
 
 /* ───────────────────────── Composición ───────────────────────── */
 
-const SCENES: Record<SceneId, React.FC<SceneProps>> = {
-  adn: AdnScene,
-  eiffel: EiffelScene,
-  tiburones: SharksScene,
-  cierre: ClosingScene,
+const TRANSITION = 9; // cuadros de fundido circular entre escenas
+const DINO_HOLD = 2.2; // segundos mínimos con "3. DINOSAURIOS" en pantalla
+
+// Retrasa el paso a "cierre" solo si cortaría el punto de los dinosaurios.
+// El audio y los subtítulos no se mueven.
+const adjustScenes = ({ scenes, cues }: Captions): SceneTiming[] => {
+  const out = scenes.map((s) => ({ ...s }));
+  const sharks = out.find((s) => s.id === "tiburones");
+  const closing = out.find((s) => s.id === "cierre");
+  if (!sharks || !closing || cues.dinosaurios === undefined) return out;
+  const wanted = Math.min(
+    cues.dinosaurios + DINO_HOLD,
+    (cues.comenta ?? closing.end - 1.5) - 0.1,
+    closing.end - 1.5,
+  );
+  if (wanted > sharks.end) {
+    sharks.end = wanted;
+    closing.start = Math.max(closing.start, wanted);
+  }
+  return out;
+};
+
+// El gancho termina justo después de "¿Sabías que?" según los subtítulos.
+const findHookEnd = ({ pages, cues }: Captions) => {
+  const words = pages.flatMap((p) => p.words).filter((w) => w.start < 4);
+  const clean = (v: string) =>
+    v.toLowerCase().normalize("NFD").replace(/[^a-z]/g, "");
+  const i = words.findIndex((w) => clean(w.text) === "sabias");
+  const last =
+    i >= 0 && words[i + 1] && clean(words[i + 1].text) === "que"
+      ? words[i + 1]
+      : words[i];
+  const end = last ? last.end + 0.25 : 1.3;
+  return clamp(Math.min(end, (cues.adn ?? 10) - 0.15), 0.6, 2.5);
 };
 
 const Reel: React.FC<ReelProps> = ({ captions }) => {
-  const { fps } = useVideoConfig();
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames: total } = useVideoConfig();
+  const motion = React.useMemo(() => buildMotion(total, fps), [total, fps]);
+  const scenes = adjustScenes(captions);
+  const hookEnd = findHookEnd(captions);
+
   return (
-    <AbsoluteFill style={{ backgroundColor: "#2A1260" }}>
-      <Audio src={staticFile("voz.wav")} />
-      {captions.scenes.map((scene, i) => {
-        const Scene = SCENES[scene.id];
-        if (!Scene) return null;
-        const from = Math.round(scene.start * fps);
-        const durationInFrames = Math.max(
-          1,
-          Math.round((scene.end - scene.start) * fps),
-        );
-        return (
-          <Sequence key={`${scene.id}-${i}`} from={from} durationInFrames={durationInFrames}>
-            <Scene from={from} cues={captions.cues} />
-          </Sequence>
-        );
-      })}
-      <Subtitles pages={captions.pages} />
-    </AbsoluteFill>
+    <MotionContext.Provider value={motion}>
+      <AbsoluteFill style={{ backgroundColor: "#2A1260" }}>
+        <Audio src={staticFile("voz.wav")} />
+        {scenes.map((scene, i) => {
+          const from = Math.round(scene.start * fps);
+          const length = Math.max(1, Math.round((scene.end - scene.start) * fps));
+          // La escena saliente se queda debajo mientras entra la siguiente.
+          const tail = i < scenes.length - 1 ? TRANSITION : 0;
+          const radius =
+            i === 0
+              ? 130
+              : interpolate(frame - from, [0, TRANSITION], [0, 130], {
+                  easing: ease,
+                  extrapolateLeft: "clamp",
+                  extrapolateRight: "clamp",
+                });
+          const props = { from, end: scene.end, cues: captions.cues };
+          return (
+            <Sequence key={`${scene.id}-${i}`} from={from} durationInFrames={length + tail}>
+              <AbsoluteFill style={{ clipPath: `circle(${radius}% at 50% 42%)` }}>
+                {scene.id === "adn" && <AdnScene {...props} hookEnd={hookEnd} />}
+                {scene.id === "eiffel" && <EiffelScene {...props} />}
+                {scene.id === "tiburones" && <SharksScene {...props} />}
+                {scene.id === "cierre" && <ClosingScene {...props} />}
+              </AbsoluteFill>
+            </Sequence>
+          );
+        })}
+        <Subtitles pages={captions.pages} />
+      </AbsoluteFill>
+    </MotionContext.Provider>
   );
 };
 
