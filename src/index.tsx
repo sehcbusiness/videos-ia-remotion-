@@ -1070,24 +1070,28 @@ const safeSfx = (name: string): string | null => {
 
 const SoundTrack: React.FC<{ captions: Captions | null; shots: Shot[] }> = ({ captions, shots }) => {
   const { durationInFrames } = useVideoConfig();
-  if (!captions) return null; /* Vista previa sin captions.json: sin audio */
+const SoundTrack: React.FC<{ captions: Captions | null; shots: Shot[] }> = ({ captions, shots }) => {
+  const { durationInFrames } = useVideoConfig();
   return (
     <>
       <Audio src={staticFile("voz.wav")} />
-      {buildSfx(captions, shots)
-        .filter((e) => e.at < durationInFrames)
-        .map((e, i) => {
-          const src = safeSfx(e.file);
-          if (!src) return null;
-          return (
-            <Sequence key={`${e.file}-${e.at}-${i}`} from={e.at} durationInFrames={2 * FPS}>
-              <Audio src={src} volume={e.volume} />
-            </Sequence>
-          );
-        })}
+      {captions
+        ? buildSfx(captions, shots)
+            .filter((e) => e.at < durationInFrames)
+            .map((e, i) => {
+              const src = safeSfx(e.file);
+              if (!src) return null;
+              return (
+                <Sequence key={`${e.file}-${e.at}-${i}`} from={e.at} durationInFrames={2 * FPS}>
+                  <Audio src={src} volume={e.volume} />
+                </Sequence>
+              );
+            })
+        : null}
     </>
   );
 };
+
 
 /* ───────────────────────────── Composición ──────────────────────────────── */
 
