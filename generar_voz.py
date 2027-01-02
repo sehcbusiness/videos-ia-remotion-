@@ -133,45 +133,4 @@ def alinear(oidas, duracion):
         t = izq
         for k in range(i, j):
             paso = (der - izq) * (len(a[k]) + 1) / total
-            tiempos[k] = (t, t + paso)
-            t += paso
-        i = j
-
-    palabras, anterior = [], 0.0
-    for texto, (ini, fin) in zip(guion, tiempos):
-        ini = min(max(ini, anterior), duracion)
-        fin = min(max(fin, ini + 0.05), duracion)
-        anterior = ini
-        palabras.append({
-            "text": texto,
-            "start": round(ini, 3),
-            "end": round(fin, 3),
-            "highlight": normalizar(texto) in CLAVES,
-        })
-    return palabras
-
-
-def buscar(normales, frase, desde):
-    objetivo = [normalizar(p) for p in frase.split()]
-    for i in range(desde, len(normales) - len(objetivo) + 1):
-        if normales[i : i + len(objetivo)] == objetivo:
-            return i
-    sys.exit(f"ERROR: la frase «{frase}» no está en GUION (o está fuera de orden).")
-
-
-def armar_datos(palabras, duracion):
-    normales = [normalizar(p["text"]) for p in palabras]
-
-    inicios, cursor = [], 0
-    for _, frase in ESCENAS:
-        cursor = buscar(normales, frase, cursor)
-        inicios.append(cursor)
-
-    limites = [0.0] + [round(max(0.0, palabras[i]["start"] - 0.05), 3) for i in inicios[1:]]
-    limites.append(round(duracion, 3))
-    escenas = [
-        {"id": nombre, "start": limites[n], "end": limites[n + 1]}
-        for n, (nombre, _) in enumerate(ESCENAS)
-    ]
-
-    
+            tiempos[k]
