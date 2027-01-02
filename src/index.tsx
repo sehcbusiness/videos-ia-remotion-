@@ -1,1014 +1,851 @@
-import React, {createContext, useContext} from 'react';
+import React from "react";
 import {
-	AbsoluteFill,
-	Audio,
-	Composition,
-	Easing,
-	Sequence,
-	continueRender,
-	delayRender,
-	getStaticFiles,
-	interpolate,
-	registerRoot,
-	staticFile,
-	useCurrentFrame,
-} from 'remotion';
-import type {CalculateMetadataFunction} from 'remotion';
+  AbsoluteFill,
+  Audio,
+  CalculateMetadataFunction,
+  Composition,
+  getRemotionEnvironment,
+  registerRoot,
+  Sequence,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
 
-const FPS = 30;
-const ANCHO = 1080;
-const ALTO = 1920;
-const COLA_SEG = 0.5; // aire al final, después de la última palabra
+/* ───────────────────────── Tipos y datos ───────────────────────── */
 
-const ORO = '#F5B95A';
-const ORO_2 = '#E5A94C';
-const ORO_SUAVE = '#F8D28B';
-const GRIS = 'rgba(255,255,255,0.72)';
-const VERDE = '#3DDC84';
-const ROJO = '#FF4D4F';
-const SANS = "'Montserrat', 'DejaVu Sans', sans-serif";
-const SERIF = "'Playfair Display', 'DejaVu Serif', Georgia, serif";
+type SceneId = "adn" | "eiffel" | "tiburones" | "cierre";
 
-/* ───────────────────────── FUENTES ───────────────────────── */
-// El workflow instala fonts-montserrat; esto suma la serif y nunca bloquea el render
-if (typeof document !== 'undefined') {
-	const espera = delayRender('fuentes');
-	let listo = false;
-	const terminar = () => {
-		if (listo) return;
-		listo = true;
-		continueRender(espera);
-	};
-	const link = document.createElement('link');
-	link.rel = 'stylesheet';
-	link.href =
-		'https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Playfair+Display:ital,wght@1,700&display=block';
-	link.onload = () => {
-		Promise.all([
-			document.fonts.load('900 60px Montserrat'),
-			document.fonts.load('italic 700 60px "Playfair Display"'),
-		]).then(terminar, terminar);
-	};
-	link.onerror = terminar;
-	document.head.appendChild(link);
-	setTimeout(terminar, 8000);
-}
+type CueKey =
+  | "adn"
+  | "banana"
+  | "eiffel"
+  | "verano"
+  | "hierro"
+  | "tiburones"
+  | "arboles"
+  | "dinosaurios"
+  | "comenta"
+  | "sigueme";
 
-/* ───────────────────────── GUION Y ANCLAS ─────────────────────────
- * Un plano por frase. `inicio` y `pops` son frases alternativas que se buscan en
- * public/captions.json; no hay ningún segundo escrito a mano.
- * Si el inicio de un plano no aparece, se salta y sigue el anterior.
- */
-type Transicion = 'der' | 'izq' | 'abajo' | 'zoom' | 'alejar';
-type DefPlano = {id: string; cap: number; tr: Transicion; inicio: string[]; pops?: Record<string, string[]>};
+type Cues = Partial<Record<CueKey, number>>;
+type SceneTiming = { id: SceneId; start: number; end: number };
+type Word = { text: string; start: number; end: number; highlight: boolean };
+type Page = { start: number; end: number; words: Word[] };
+type Captions = {
+  duration: number;
+  scenes: SceneTiming[];
+  cues: Cues;
+  pages: Page[];
+};
+type ReelProps = { captions: Captions };
 
-const GUION: DefPlano[] = [
-	{id: 'gratis', cap: 1, tr: 'zoom', inicio: ['gratis']},
-	{id: 'video', cap: 1, tr: 'der', inicio: ['todo este video', 'este video', 'todo este'], pops: {viendo: ['estas viendo', 'viendo']}},
-	{id: 'cien', cap: 1, tr: 'zoom', inicio: ['se hizo', 'cien por ciento', '100 por ciento', 'por ciento']},
-	{id: 'sinsub', cap: 1, tr: 'abajo', inicio: ['sin suscripciones', 'suscripciones'], pops: {cursos: ['sin cursos', 'cursos']}},
-	{id: 'puedes', cap: 2, tr: 'der', inicio: ['y lo mejor', 'lo mejor', 'tu tambien'], pops: {puedes: ['tu tambien', 'puedes']}},
-	{id: 'hoy', cap: 2, tr: 'zoom', inicio: ['hacerlo hoy', 'hacerlo', 'hoy mismo'], pops: {pagar: ['sin pagar', 'pagar']}},
-	{id: 'ia', cap: 2, tr: 'izq', inicio: ['solo con', 'inteligencia artificial', 'inteligencia'], pops: {ia: ['inteligencia'], herramientas: ['herramientas', 'gratuitas']}},
-	{id: 'cara', cap: 3, tr: 'der', inicio: ['no quieres mostrar', 'quieres mostrar', 'mostrar tu cara'], pops: {falta: ['no hace falta', 'hace falta']}},
-	{id: 'voz', cap: 3, tr: 'izq', inicio: ['no te gusta', 'gusta tu voz', 'tu voz']},
-	{id: 'vozia', cap: 3, tr: 'zoom', inicio: ['usa una', 'una de ia', 'de ia'], pops: {esta: ['como esta', 'estas escuchando', 'escuchando']}},
-	{id: 'anim', cap: 4, tr: 'abajo', inicio: ['animaciones'], pops: {subs: ['subtitulos'], brutales: ['videos brutales', 'brutales']}},
-	{id: 'historias', cap: 4, tr: 'der', inicio: ['haz historias', 'historias'], pops: {datos: ['datos curiosos', 'curiosos'], gana: ['lo que se', 'se te pegue']}},
-	{id: 'producto', cap: 4, tr: 'zoom', inicio: ['hasta promocionar', 'promocionar'], pops: {vendes: ['tu vendes', 'vendes']}},
-	{id: 'ventas', cap: 5, tr: 'abajo', inicio: ['y mira lo', 'mira lo que', 'tus ventas'], pops: {arriba: ['para arriba', 'arriba']}},
-	{id: 'virales', cap: 5, tr: 'alejar', inicio: ['porque hoy', 'estos videos con', 'estan rompiendo'], pops: {rompiendo: ['rompiendo', 'redes']}},
-	{id: 'caro', cap: 6, tr: 'izq', inicio: ['afuera', 'a fuera', 'te cobran'], pops: {ensenar: ['por ensenarte', 'ensenarte']}},
-	{id: 'aqui', cap: 6, tr: 'der', inicio: ['y aqui no', 'aqui no', 'aqui']},
-	{id: 'ola', cap: 7, tr: 'alejar', inicio: ['asi que aprovecha', 'aprovecha'], pops: {ola: ['la ola', 'ola']}},
-	{id: 'sigueme', cap: 7, tr: 'zoom', inicio: ['sigueme', 'comenta la'], pops: {comenta: ['comenta'], guia: ['palabra guia', 'guia']}},
-	{id: 'paso', cap: 7, tr: 'der', inicio: ['y te paso', 'te paso el', 'paso a paso'], pops: {completo: ['completo']}},
-	{id: 'final', cap: 7, tr: 'zoom', inicio: ['para que arranques', 'arranques', 'sin gastar'], pops: {gastar: ['sin gastar', 'gastar']}},
-];
-
-const CAPITULOS: Record<number, string> = {
-	2: 'LO MEJOR',
-	3: 'NO HACE FALTA MOSTRARTE',
-	4: 'CREA LO QUE QUIERAS',
-	5: 'MIRA LO QUE PASA',
-	6: 'LA DIFERENCIA',
-	7: 'TU TURNO',
+// Solo se usa en Studio/Player cuando todavía no existe captions.json.
+const FALLBACK: Captions = {
+  duration: 24,
+  scenes: [
+    { id: "adn", start: 0, end: 6 },
+    { id: "eiffel", start: 6, end: 12 },
+    { id: "tiburones", start: 12, end: 18 },
+    { id: "cierre", start: 18, end: 24 },
+  ],
+  cues: {
+    adn: 1,
+    banana: 2.5,
+    eiffel: 7,
+    verano: 8.5,
+    hierro: 10,
+    tiburones: 13,
+    arboles: 14.5,
+    dinosaurios: 16,
+    comenta: 19.5,
+    sigueme: 21.5,
+  },
+  pages: [],
 };
 
-/* ───────────────────────── LECTURA DE DATOS ───────────────────────── */
-type Palabra = {texto: string; ini: number; fin: number};
-type Pagina = {words: Palabra[]; fin: number};
-type Corte = {id: string; seg: number; cap: number; tr: Transicion};
-type Datos = {
-	paginas: Pagina[];
-	cortes: Corte[];
-	anclas: Record<string, number>; // segundos
-	duracionSeg: number;
+const parseCaptions = (raw: unknown): Captions => {
+  const data = raw as Partial<Captions> | null;
+  if (
+    !data ||
+    typeof data.duration !== "number" ||
+    !Number.isFinite(data.duration) ||
+    !Array.isArray(data.scenes) ||
+    !Array.isArray(data.pages)
+  ) {
+    throw new Error("public/captions.json no tiene la estructura esperada");
+  }
+  return {
+    duration: data.duration,
+    scenes: data.scenes,
+    cues: data.cues ?? {},
+    pages: data.pages.filter((p) => p && Array.isArray(p.words)),
+  };
 };
 
-const normalizar = (s: string) =>
-	s
-		.normalize('NFD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.toLowerCase()
-		.replace(/%/g, ' por ciento ')
-		.replace(/[^a-z0-9\s]/g, '')
-		.trim();
-
-// Tolera una letra de diferencia en palabras de 5+ letras
-const parecidas = (a: string, b: string): boolean => {
-	if (a === b) return true;
-	if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
-	let i = 0;
-	while (i < a.length && a[i] === b[i]) i++;
-	const resto = (x: string, n: number) => x.slice(i + n);
-	return resto(a, 1) === resto(b, 1) || resto(a, 1) === resto(b, 0) || resto(a, 0) === resto(b, 1);
-};
-
-type Token = {t: string; ini: number};
-
-const buscar = (tokens: Token[], frases: string[], desde: number, hasta: number): number => {
-	for (const frase of frases) {
-		const f = normalizar(frase).split(/\s+/);
-		for (let i = desde; i + f.length <= hasta; i++) {
-			if (f.every((p, k) => parecidas(tokens[i + k].t, p))) return i;
-		}
-	}
-	return -1;
-};
-
-// El texto sale tal cual de captions.json; solo se quitan símbolos de moneda
-type ConPagina = Palabra & {pagina: number};
-
-const limpiarSubtitulos = (palabras: ConPagina[]): ConPagina[] =>
-	palabras
-		.map((p) => ({...p, texto: p.texto.replace(/[$€£¥₡₲₿]/g, '').trim()}))
-		.filter((p) => p.texto);
-
-const leerDatos = (json: any): Datos => {
-	const crudas: any[] = Array.isArray(json?.pages) ? json.pages : [];
-	const palabras: ConPagina[] = crudas.flatMap((pg, pagina) =>
-		(pg.words ?? []).map((w: any) => ({
-			texto: String(w.text ?? '').trim(),
-			ini: Number(w.start),
-			fin: Number(w.end),
-			pagina,
-		})),
-	);
-	if (palabras.length === 0 || palabras.some((p) => !Number.isFinite(p.ini) || !Number.isFinite(p.fin))) {
-		throw new Error('captions.json sin pages[].words con start/end. Ejecuta generar_voz.py');
-	}
-	const ultimoFin = Math.max(...palabras.map((p) => p.fin));
-
-	const tokens: Token[] = palabras.flatMap((p) =>
-		normalizar(p.texto)
-			.split(/\s+/)
-			.filter(Boolean)
-			.map((t) => ({t, ini: p.ini})),
-	);
-
-	// 1) Inicio de cada plano, en orden y sin saltar demasiado lejos
-	const hallados: {def: DefPlano; i: number}[] = [];
-	for (const def of GUION) {
-		const previo = hallados.length ? hallados[hallados.length - 1].i : -1;
-		const i = hallados.length ? buscar(tokens, def.inicio, previo + 1, Math.min(tokens.length, previo + 40)) : 0;
-		if (i < 0) console.warn(`Plano "${def.id}" no encontrado: sigue el anterior`);
-		else hallados.push({def, i});
-	}
-	if (hallados.length < GUION.length / 2) {
-		throw new Error(`captions.json no corresponde al guion: ${tokens.map((t) => t.t).join(' ')}`);
-	}
-
-	// 2) Pops, buscados solo dentro de su plano
-	const anclas: Record<string, number> = {};
-	const cortes: Corte[] = hallados.map(({def, i}, n) => {
-		const hasta = hallados[n + 1]?.i ?? tokens.length;
-		const seg = n === 0 ? 0 : tokens[i].ini;
-		for (const [clave, frases] of Object.entries(def.pops ?? {})) {
-			const j = buscar(tokens, frases, i, hasta);
-			anclas[`${def.id}.${clave}`] = j < 0 ? seg : tokens[j].ini;
-		}
-		anclas[def.id] = seg;
-		return {id: def.id, seg, cap: def.cap, tr: def.tr};
-	});
-
-	// 3) Las mismas páginas que arma generar_voz.py
-	const limpias = limpiarSubtitulos(palabras);
-	const paginas: Pagina[] = crudas.flatMap((pg, n) => {
-		const words = limpias.filter((p) => p.pagina === n);
-		return words.length
-			? [{words, fin: Math.max(Number(pg.end) || 0, words[words.length - 1].fin)}]
-			: [];
-	});
-
-	return {paginas, cortes, anclas, duracionSeg: Math.max(Number(json.duration) || 0, ultimoFin) + COLA_SEG};
-};
-
-type Props = {datos: Datos | null};
-
-const calcular: CalculateMetadataFunction<Props> = async ({props}) => {
-	const respuesta = await fetch(staticFile('captions.json'));
-	if (!respuesta.ok) throw new Error('No se pudo leer public/captions.json');
-	const datos = leerDatos(await respuesta.json());
-	return {durationInFrames: Math.ceil(datos.duracionSeg * FPS), props: {...props, datos}};
-};
-
-const Anclas = createContext<Record<string, number>>({});
-
-/** Frame exacto en el que se pronuncia el ancla */
-const useAt = (clave: string) => Math.round((useContext(Anclas)[clave] ?? 0) * FPS);
-
-/* ───────────────────────── ANIMACIÓN ───────────────────────── */
-const suave = Easing.inOut(Easing.cubic);
-const rapido = Easing.bezier(0.2, 0.85, 0.25, 1); // arranca con energía y frena sin rebote
-const avance = (frame: number, desde: number, dur: number, easing = suave) =>
-	interpolate(frame, [desde, desde + dur], [0, 1], {
-		extrapolateLeft: 'clamp',
-		extrapolateRight: 'clamp',
-		easing,
-	});
-
-type Origen = 'abajo' | 'arriba' | 'izq' | 'der' | 'escala';
-
-/** Entrada rápida con estela mientras el elemento va deprisa */
-const Entra: React.FC<{
-	at: number;
-	desde?: Origen;
-	dist?: number;
-	dur?: number;
-	style?: React.CSSProperties;
-	children: React.ReactNode;
-}> = ({at, desde = 'abajo', dist = 170, dur = 9, style, children}) => {
-	const frame = useCurrentFrame();
-	const pose = (f: number) => {
-		const resto = 1 - avance(f, at, dur, rapido);
-		if (desde === 'escala') return `scale(${1 - resto * 0.25})`;
-		const px = resto * dist * (desde === 'abajo' || desde === 'der' ? 1 : -1);
-		return desde === 'izq' || desde === 'der' ? `translateX(${px}px)` : `translateY(${px}px)`;
-	};
-	const p = avance(frame, at, dur, rapido);
-	const velocidad = desde === 'escala' ? 0 : (p - avance(frame - 1, at, dur, rapido)) * dist;
-
-	return (
-		<div style={{position: 'relative', ...style}}>
-			{velocidad > 8 &&
-				[2, 1].map((atras) => (
-					<div
-						key={atras}
-						style={{
-							position: 'absolute',
-							inset: 0,
-							transform: pose(frame - atras),
-							opacity: p * (atras === 2 ? 0.1 : 0.2),
-							filter: `blur(${Math.min(velocidad / 4, 10)}px)`,
-						}}
-					>
-						{children}
-					</div>
-				))}
-			<div style={{position: 'relative', height: '100%', transform: pose(frame), opacity: Math.min(1, p * 2)}}>
-				{children}
-			</div>
-		</div>
-	);
-};
-
-/** Micro-movimiento permanente */
-const Vivo: React.FC<{fase?: number; amp?: number; children: React.ReactNode}> = ({fase = 0, amp = 7, children}) => {
-	const f = useCurrentFrame();
-	return (
-		<div style={{height: '100%', transform: `translateY(${Math.sin(f / 17 + fase) * amp}px) rotate(${Math.sin(f / 29 + fase) * 0.5}deg)`}}>
-			{children}
-		</div>
-	);
-};
-
-const Pulso: React.FC<{children: React.ReactNode}> = ({children}) => {
-	const f = useCurrentFrame();
-	return <div style={{height: '100%', transform: `scale(${1 + Math.sin(f / 7) * 0.022})`}}>{children}</div>;
-};
-
-/* ───────────────────────── PIEZAS ───────────────────────── */
-const vidrio: React.CSSProperties = {
-	background: 'rgba(24, 21, 17, 0.76)',
-	border: '2px solid rgba(245, 185, 90, 0.22)',
-	backdropFilter: 'blur(18px)',
-	WebkitBackdropFilter: 'blur(18px)',
-	borderRadius: 40,
-	boxShadow: '0 30px 70px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.06)',
-	boxSizing: 'border-box',
-};
-
-const degradadoOro: React.CSSProperties = {
-	backgroundImage: `linear-gradient(180deg, ${ORO_SUAVE}, ${ORO_2})`,
-	WebkitBackgroundClip: 'text',
-	backgroundClip: 'text',
-	color: 'transparent',
-};
-
-const centrado: React.CSSProperties = {
-	display: 'flex',
-	flexDirection: 'column',
-	alignItems: 'center',
-	justifyContent: 'center',
-	textAlign: 'center',
-};
-
-type NombreIcono =
-	| 'cara' | 'mic' | 'play' | 'historia' | 'dato' | 'texto' | 'producto' | 'check' | 'equis';
-
-const TRAZOS: Record<NombreIcono, React.ReactNode> = {
-	cara: <><circle cx="32" cy="32" r="22" /><path d="M23 27h1M40 27h1M23 41c5 5 13 5 18 0" /></>,
-	mic: <><rect x="23" y="8" width="18" height="30" rx="9" /><path d="M15 30c0 22 34 22 34 0M32 47v9M22 56h20" /></>,
-	play: <path d="M22 14l28 18-28 18z" />,
-	historia: <path d="M32 16c-6-5-14-6-22-4v36c8-2 16-1 22 4 6-5 14-6 22-4V12c-8-2-16-1-22 4zm0 0v36" />,
-	dato: <><path d="M24 46c0-7-10-10-10-21a18 18 0 0136 0c0 11-10 14-10 21z" /><path d="M25 55h14" /></>,
-	texto: <><rect x="6" y="12" width="52" height="40" rx="8" /><path d="M15 34h14M37 34h12M15 43h24" /></>,
-	producto: <><path d="M10 20l22-10 22 10v26L32 56 10 46z" /><path d="M10 20l22 10 22-10M32 30v26" /></>,
-	check: <path d="M12 34l13 13 27-30" />,
-	equis: <path d="M16 16l32 32M48 16L16 48" />,
-};
-
-const Icono: React.FC<{nombre: NombreIcono; size?: number; color?: string; tachado?: boolean}> = ({
-	nombre, size = 100, color = ORO, tachado,
-}) => (
-	<svg width={size} height={size} viewBox="0 0 64 64" fill="none" stroke={color} strokeWidth={3.5}
-		strokeLinecap="round" strokeLinejoin="round">
-		{TRAZOS[nombre]}
-		{tachado && <path d="M8 56L56 8" stroke={ROJO} strokeWidth={5} />}
-	</svg>
-);
-
-const Caja: React.FC<{x: number; y: number; w: number; h: number; children: React.ReactNode}> = ({
-	x, y, w, h, children,
-}) => <div style={{position: 'absolute', left: x, top: y, width: w, height: h}}>{children}</div>;
-
-/** Caja + entrada + vida */
-const Bloque: React.FC<{
-	x: number; y: number; w: number; h: number; at: number; desde?: Origen; fase?: number;
-	children: React.ReactNode;
-}> = ({x, y, w, h, at, desde, fase, children}) => (
-	<Caja x={x} y={y} w={w} h={h}>
-		<Entra at={at} desde={desde} style={{height: '100%'}}>
-			<Vivo fase={fase}>{children}</Vivo>
-		</Entra>
-	</Caja>
-);
-
-const Pill: React.FC<{texto: string; lleno?: boolean; size?: number}> = ({texto, lleno, size = 38}) => {
-	const f = useCurrentFrame();
-	return (
-		<div
-			style={{
-				...vidrio,
-				...centrado,
-				position: 'relative',
-				overflow: 'hidden',
-				height: '100%',
-				borderRadius: 999,
-				fontSize: size,
-				fontWeight: 800,
-				padding: '0 30px',
-				...(lleno
-					? {background: `linear-gradient(135deg, ${ORO_SUAVE}, ${ORO_2})`, color: '#171006'}
-					: {color: '#fff'}),
-			}}
-		>
-			{texto}
-			{/* destello que recorre el botón */}
-			<div style={{position: 'absolute', top: 0, bottom: 0, width: 90, left: `${((f % 54) / 54) * 180 - 40}%`,
-				background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent)',
-				transform: 'skewX(-20deg)'}} />
-		</div>
-	);
-};
-
-const Tarjeta: React.FC<{icono: NombreIcono; texto: string; tachado?: boolean; size?: number; color?: string}> = ({
-	icono, texto, tachado, size = 40, color = ORO,
+const calculateMetadata: CalculateMetadataFunction<ReelProps> = async ({
+  props,
+  abortSignal,
 }) => {
-	const f = useCurrentFrame();
-	return (
-		<div style={{...vidrio, ...centrado, height: '100%', gap: 22, padding: 24}}>
-			<div style={{transform: `scale(${1 + Math.sin(f / 9) * 0.05}) rotate(${Math.sin(f / 13) * 3}deg)`}}>
-				<Icono nombre={icono} tachado={tachado} color={color} size={size * 2.8} />
-			</div>
-			<div style={{fontSize: size, fontWeight: 900, lineHeight: 1.15}}>{texto}</div>
-		</div>
-	);
+  let captions = props.captions;
+  try {
+    const res = await fetch(staticFile("captions.json"), {
+      signal: abortSignal,
+    });
+    if (!res.ok) {
+      throw new Error(`No se pudo leer captions.json (HTTP ${res.status})`);
+    }
+    captions = parseCaptions(await res.json());
+  } catch (err) {
+    const env = getRemotionEnvironment();
+    // En un render real es mejor fallar que publicar un video desincronizado.
+    if (!env.isStudio && !env.isPlayer) {
+      throw err;
+    }
+  }
+  return {
+    durationInFrames: Math.max(1, Math.round(captions.duration * 30)),
+    props: { captions },
+  };
 };
 
-const Serif: React.FC<{children: React.ReactNode; size?: number}> = ({children, size = 90}) => (
-	<div style={{...centrado, height: '100%'}}>
-		<div style={{...degradadoOro, fontFamily: SERIF, fontStyle: 'italic', fontWeight: 700, fontSize: size,
-			lineHeight: 1.3, padding: '0 14px'}}>{children}</div>
-	</div>
+/* ───────────────────────── Utilidades ───────────────────────── */
+
+const INK = "#0B0B0F";
+const GOLD = "#FFD400";
+const FONT =
+  "'Montserrat', 'Arial Black', 'Liberation Sans', 'DejaVu Sans', Arial, sans-serif";
+
+const ink = (width = 10) => ({
+  stroke: INK,
+  strokeWidth: width,
+  strokeLinejoin: "round" as const,
+  strokeLinecap: "round" as const,
+});
+
+type SceneProps = { from: number; cues: Cues };
+
+// Tiempo global: dentro de <Sequence> el frame es relativo a la escena.
+const useClock = (from: number) => {
+  const local = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const frame = local + from;
+  const t = frame / fps;
+
+  // 0 antes del cue y 1 al aparecer, con rebote.
+  const enter = (cue: number | undefined) => {
+    const start = typeof cue === "number" ? Math.round(cue * fps) : from;
+    if (frame < start) return 0;
+    return spring({
+      frame: frame - start,
+      fps,
+      config: { damping: 9, stiffness: 170, mass: 0.7 },
+    });
+  };
+
+  // Micro-rebote amortiguado justo en el momento del cue.
+  const bump = (cue: number | undefined) => {
+    if (typeof cue !== "number" || t < cue) return 0;
+    const dt = t - cue;
+    return Math.exp(-5 * dt) * Math.sin(dt * 22);
+  };
+
+  const during = (cue: number | undefined, seconds: number) =>
+    typeof cue === "number" && t >= cue && t <= cue + seconds;
+
+  return { local, frame, t, fps, enter, bump, during };
+};
+
+const Pop: React.FC<{
+  x: number;
+  y: number;
+  s?: number;
+  r?: number;
+  children: React.ReactNode;
+}> = ({ x, y, s = 1, r = 0, children }) => (
+  <g
+    transform={`translate(${x} ${y}) rotate(${r}) scale(${s}) translate(${-x} ${-y})`}
+  >
+    {children}
+  </g>
 );
 
-const Onda: React.FC<{alto?: number; barras?: number}> = ({alto = 120, barras = 28}) => {
-	const t = useCurrentFrame() / FPS;
-	return (
-		<div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, height: alto}}>
-			{Array.from({length: barras}, (_, i) => (
-				<div key={i} style={{width: 12, borderRadius: 6, background: i % 3 ? ORO : ORO_SUAVE,
-					height: alto * (0.14 + 0.82 * Math.abs(Math.sin(t * 9 + i * 0.55) * Math.sin(t * 3.1 + i * 0.21)))}} />
-			))}
-		</div>
-	);
+const starPoints = (
+  cx: number,
+  cy: number,
+  outer: number,
+  inner: number,
+  spikes: number,
+) =>
+  Array.from({ length: spikes * 2 }, (_, i) => {
+    const radius = i % 2 === 0 ? outer : inner;
+    const a = (Math.PI * i) / spikes - Math.PI / 2;
+    return `${cx + Math.cos(a) * radius},${cy + Math.sin(a) * radius}`;
+  }).join(" ");
+
+const Impact: React.FC<{
+  cue: number | undefined;
+  t: number;
+  x: number;
+  y: number;
+  size?: number;
+}> = ({ cue, t, x, y, size = 220 }) => {
+  if (typeof cue !== "number" || t < cue || t > cue + 0.6) return null;
+  const p = (t - cue) / 0.6;
+  return (
+    <g opacity={1 - p}>
+      <polygon
+        points={starPoints(x, y, size * (0.5 + p), size * (0.25 + p * 0.5), 12)}
+        fill="#FFFFFF"
+        {...ink(9)}
+      />
+    </g>
+  );
 };
 
-/* ───────────────────────── PLANOS ───────────────────────── */
-const PGratis: React.FC = () => (
-	<>
-		<Bloque x={110} y={520} w={860} h={380} at={-5} desde="escala">
-			<Serif size={250}>Gratis.</Serif>
-		</Bloque>
-		<Bloque x={270} y={950} w={540} h={96} at={4}>
-			<Pulso><Pill texto="SÍ, EN SERIO" size={42} /></Pulso>
-		</Bloque>
-	</>
+const Sparkles: React.FC<{ frame: number; color?: string }> = ({
+  frame,
+  color = "#FFFFFF",
+}) => (
+  <g>
+    {[
+      [110, 180],
+      [940, 240],
+      [90, 760],
+      [990, 820],
+      [130, 1240],
+      [960, 1290],
+      [540, 130],
+    ].map(([x, y], i) => {
+      const s = 0.65 + 0.35 * Math.sin(frame / 7 + i * 1.7);
+      return (
+        <Pop key={i} x={x} y={y} s={s} r={frame * 1.5 + i * 20}>
+          <polygon points={starPoints(x, y, 34, 11, 4)} fill={color} {...ink(6)} />
+        </Pop>
+      );
+    })}
+  </g>
 );
 
-const PVideo: React.FC = () => {
-	const ini = useAt('video');
-	const viendo = useAt('video.viendo');
-	const f = useCurrentFrame();
-	return (
-		<>
-			<Bloque x={270} y={330} w={540} h={860} at={ini} desde="abajo">
-				<div style={{...vidrio, ...centrado, height: '100%', gap: 50, borderColor: ORO}}>
-					<div style={{transform: `scale(${1 + Math.sin(f / 7) * 0.07})`}}><Icono nombre="play" size={190} /></div>
-					<Onda alto={150} barras={18} />
-					<div style={{width: '78%', height: 16, borderRadius: 8, background: 'rgba(255,255,255,0.14)'}}>
-						<div style={{width: `${Math.min(100, Math.max(4, (f - ini) * 1.6))}%`, height: '100%', borderRadius: 8, background: ORO}} />
-					</div>
-				</div>
-			</Bloque>
-			<Bloque x={230} y={1100} w={620} h={100} at={viendo} desde="izq">
-				<Pulso><Pill texto="ESTE VIDEO" lleno size={48} /></Pulso>
-			</Bloque>
-		</>
-	);
-};
-
-const PCien: React.FC = () => {
-	const ini = useAt('cien');
-	return (
-		<>
-			<Bloque x={120} y={450} w={840} h={620} at={ini} desde="escala">
-				<div style={{...vidrio, ...centrado, height: '100%',
-					boxShadow: '0 0 110px rgba(245,185,90,0.32), 0 30px 70px rgba(0,0,0,0.6)'}}>
-					<div style={{...degradadoOro, fontWeight: 900, fontSize: 270, lineHeight: 1}}>100%</div>
-					<div style={{fontWeight: 900, fontSize: 150, lineHeight: 1.15}}>GRATIS</div>
-				</div>
-			</Bloque>
-		</>
-	);
-};
-
-const PSinSub: React.FC = () => (
-	<>
-		<Bloque x={140} y={340} w={800} h={390} at={useAt('sinsub')} desde="izq">
-			<Tarjeta icono="equis" color={ROJO} texto="SIN SUSCRIPCIONES" size={54} />
-		</Bloque>
-		<Bloque x={140} y={780} w={800} h={390} at={useAt('sinsub.cursos')} desde="der" fase={2}>
-			<Tarjeta icono="equis" color={ROJO} texto="SIN CURSOS" size={54} />
-		</Bloque>
-	</>
+const Rays: React.FC<{ frame: number; cx: number; cy: number }> = ({
+  frame,
+  cx,
+  cy,
+}) => (
+  <g transform={`rotate(${frame * 0.35} ${cx} ${cy})`} opacity={0.13}>
+    {Array.from({ length: 14 }, (_, i) => {
+      const a = (i / 14) * Math.PI * 2;
+      const b = a + Math.PI / 14;
+      return (
+        <polygon
+          key={i}
+          points={`${cx},${cy} ${cx + Math.cos(a) * 1900},${cy + Math.sin(a) * 1900} ${cx + Math.cos(b) * 1900},${cy + Math.sin(b) * 1900}`}
+          fill="#FFFFFF"
+        />
+      );
+    })}
+  </g>
 );
 
-const PPuedes: React.FC = () => (
-	<>
-		<Bloque x={130} y={480} w={820} h={200} at={useAt('puedes')} desde="izq">
-			<Serif size={120}>Lo mejor:</Serif>
-		</Bloque>
-		<Bloque x={130} y={720} w={820} h={420} at={useAt('puedes.puedes')} desde="escala" fase={2}>
-			<div style={{...vidrio, ...centrado, height: '100%', fontWeight: 900, fontSize: 100, lineHeight: 1.2, borderColor: ORO}}>
-				<div>TÚ TAMBIÉN</div>
-				<div style={degradadoOro}>PUEDES</div>
-			</div>
-		</Bloque>
-	</>
+const Label: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  children: string;
+  fill?: string;
+  width?: number;
+  stroke?: number;
+}> = ({ x, y, size, children, fill = "#FFFFFF", width, stroke = 12 }) => (
+  <text
+    x={x}
+    y={y}
+    textAnchor="middle"
+    dominantBaseline="central"
+    fontFamily={FONT}
+    fontWeight={900}
+    fontSize={size}
+    fill={fill}
+    textLength={width}
+    lengthAdjust={width ? "spacingAndGlyphs" : undefined}
+    stroke={INK}
+    strokeWidth={stroke}
+    strokeLinejoin="round"
+    paintOrder="stroke"
+  >
+    {children}
+  </text>
 );
 
-const PHoy: React.FC = () => (
-	<>
-		<Bloque x={180} y={480} w={720} h={160} at={useAt('hoy')} desde="der">
-			<Pulso><Pill texto="HOY MISMO" lleno size={70} /></Pulso>
-		</Bloque>
-		<Bloque x={140} y={710} w={800} h={440} at={useAt('hoy.pagar')} fase={2}>
-			<Tarjeta icono="check" color={VERDE} texto="SIN PAGAR NADA" size={62} />
-		</Bloque>
-	</>
+const Stage: React.FC<{
+  id: string;
+  top: string;
+  bottom: string;
+  children: React.ReactNode;
+}> = ({ id, top, bottom, children }) => (
+  <AbsoluteFill>
+    <svg width="100%" height="100%" viewBox="0 0 1080 1920">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={top} />
+          <stop offset="100%" stopColor={bottom} />
+        </linearGradient>
+      </defs>
+      <rect width="1080" height="1920" fill={`url(#${id})`} />
+      {children}
+    </svg>
+  </AbsoluteFill>
 );
 
-const PIA: React.FC = () => {
-	const ia = useAt('ia.ia');
-	const herr = useAt('ia.herramientas');
-	return (
-		<>
-			<Bloque x={270} y={440} w={540} h={430} at={useAt('ia')} desde="escala">
-				<div style={{...vidrio, ...centrado, height: '100%', borderColor: ORO}}>
-					<div style={{...degradadoOro, fontWeight: 900, fontSize: 250, lineHeight: 1.1}}>IA</div>
-				</div>
-			</Bloque>
-			<Bloque x={160} y={920} w={760} h={96} at={ia} desde="izq">
-				<Pill texto="Inteligencia artificial" size={44} />
-			</Bloque>
-			<Bloque x={160} y={1050} w={760} h={110} at={herr} desde="der" fase={2}>
-				<Pulso><Pill texto="HERRAMIENTAS GRATIS" lleno size={46} /></Pulso>
-			</Bloque>
-		</>
-	);
+/* ───────────────────────── Personaje ───────────────────────── */
+
+type Mood = "happy" | "shock" | "squint";
+
+const Eye: React.FC<{ x: number; y: number; frame: number }> = ({
+  x,
+  y,
+  frame,
+}) => {
+  const blink = frame % 75 > 71;
+  if (blink) {
+    return <path d={`M${x - 38} ${y} Q${x} ${y + 24} ${x + 38} ${y}`} fill="none" {...ink(11)} />;
+  }
+  return (
+    <g>
+      <ellipse cx={x} cy={y} rx={46} ry={56} fill="#FFFFFF" {...ink(10)} />
+      <circle cx={x + Math.sin(frame / 14) * 9} cy={y + 6} r={22} fill={INK} />
+      <circle cx={x + Math.sin(frame / 14) * 9 + 8} cy={y - 3} r={8} fill="#FFFFFF" />
+    </g>
+  );
 };
 
-const PCara: React.FC = () => (
-	<>
-		<Bloque x={170} y={450} w={740} h={560} at={useAt('cara')} desde="der">
-			<Tarjeta icono="cara" tachado texto="Sin tu cara" size={80} />
-		</Bloque>
-		<Bloque x={230} y={1065} w={620} h={100} at={useAt('cara.falta')} desde="abajo" fase={2}>
-			<Pulso><Pill texto="NO HACE FALTA" lleno size={46} /></Pulso>
-		</Bloque>
-	</>
+const Character: React.FC<{
+  x: number;
+  y: number;
+  frame: number;
+  mood: Mood;
+  shirt: string;
+}> = ({ x, y, frame, mood, shirt }) => {
+  const bob = Math.sin(frame / 8) * 10;
+  const wave = Math.sin(frame / 5) * 22;
+  return (
+    <g transform={`translate(${x} ${y + bob})`}>
+      <path d="M-70 300 L-85 420 M70 300 L85 420" fill="none" {...ink(40)} />
+      <path d="M-130 150 Q-210 190 -215 270" fill="none" {...ink(36)} />
+      <g transform={`rotate(${wave} 125 150)`}>
+        <path d="M125 150 Q215 120 225 20" fill="none" {...ink(36)} />
+        <circle cx={225} cy={15} r={34} fill="#FFC59A" {...ink(10)} />
+      </g>
+      <circle cx={-215} cy={275} r={34} fill="#FFC59A" {...ink(10)} />
+      <path d="M-135 330 Q-150 130 0 125 Q150 130 135 330 Z" fill={shirt} {...ink(12)} />
+      <circle cx={0} cy={0} r={165} fill="#FFC59A" {...ink(12)} />
+      <path
+        d="M-165 -20 Q-180 -200 10 -185 Q70 -235 95 -165 Q185 -140 165 -10 Q90 -110 -20 -95 Q-100 -90 -165 -20 Z"
+        fill="#4A2A18"
+        {...ink(12)}
+      />
+      {mood === "squint" ? (
+        <g fill="none" {...ink(16)}>
+          <path d="M-100 -35 L-40 0 L-100 35" />
+          <path d="M100 -35 L40 0 L100 35" />
+        </g>
+      ) : (
+        <g>
+          <Eye x={-60} y={0} frame={frame} />
+          <Eye x={60} y={0} frame={frame} />
+        </g>
+      )}
+      {mood === "shock" ? (
+        <ellipse cx={0} cy={100} rx={38} ry={48 + Math.sin(frame / 4) * 5} fill="#7A1020" {...ink(10)} />
+      ) : (
+        <path d="M-60 80 Q0 160 60 80 Z" fill="#7A1020" {...ink(10)} />
+      )}
+      <circle cx={-118} cy={68} r={22} fill="#FF7B8A" opacity={0.75} />
+      <circle cx={118} cy={68} r={22} fill="#FF7B8A" opacity={0.75} />
+    </g>
+  );
+};
+
+/* ───────────────────────── Escena ADN ───────────────────────── */
+
+const Helix: React.FC<{ frame: number }> = ({ frame }) => (
+  <g>
+    {Array.from({ length: 13 }, (_, i) => {
+      const x = 240 + i * 50;
+      const phase = frame / 7 + i * 0.6;
+      const y1 = 500 + Math.sin(phase) * 70;
+      const y2 = 500 - Math.sin(phase) * 70;
+      return (
+        <g key={i}>
+          <line x1={x} y1={y1} x2={x} y2={y2} {...ink(9)} />
+          <circle cx={x} cy={y1} r={21} fill="#36E0FF" {...ink(7)} />
+          <circle cx={x} cy={y2} r={21} fill="#FF4FA3" {...ink(7)} />
+        </g>
+      );
+    })}
+  </g>
 );
 
-const PVoz: React.FC = () => (
-	<Bloque x={170} y={480} w={740} h={640} at={useAt('voz')} desde="izq">
-		<Tarjeta icono="mic" tachado texto="Sin tu voz" size={80} />
-	</Bloque>
+const AdnScene: React.FC<SceneProps> = ({ from, cues }) => {
+  const { frame, t, enter, bump, during } = useClock(from);
+  const card = enter(cues.adn);
+  const banana = enter(cues.banana);
+  const mood: Mood = during(cues.banana, 0.9)
+    ? "squint"
+    : during(cues.adn, 1.2)
+      ? "shock"
+      : typeof cues.banana === "number" && t > cues.banana
+        ? "shock"
+        : "happy";
+
+  return (
+    <Stage id="bg-adn" top="#6A2CF5" bottom="#FF5E7E">
+      <Rays frame={frame} cx={540} cy={920} />
+      <Sparkles frame={frame} color={GOLD} />
+      <ellipse cx={540} cy={1330} rx={620} ry={110} fill="#3D1791" {...ink(12)} />
+
+      <Impact cue={cues.adn} t={t} x={540} y={450} size={330} />
+      <Pop x={540} y={450} s={card * (1 + 0.12 * bump(cues.adn))} r={Math.sin(frame / 16) * 2}>
+        <rect x={150} y={260} width={780} height={400} rx={48} fill="#FFFFFF" {...ink(14)} />
+        <Label x={540} y={345} size={100} fill={GOLD} stroke={18}>
+          60% ADN
+        </Label>
+        <Helix frame={frame} />
+      </Pop>
+
+      <Pop x={320} y={1270} s={1 + 0.09 * bump(cues.adn) + 0.09 * bump(cues.banana)}>
+        <Character x={320} y={890} frame={frame} mood={mood} shirt="#21C7A8" />
+      </Pop>
+
+      <Impact cue={cues.banana} t={t} x={780} y={980} size={300} />
+      <Pop
+        x={780}
+        y={1240}
+        s={banana * (1 + 0.16 * bump(cues.banana))}
+        r={Math.sin(frame / 9) * 5}
+      >
+        <path
+          d="M800 720 Q1030 940 880 1160 Q780 1300 590 1250 Q560 1210 610 1195 Q790 1160 810 990 Q825 860 750 760 Z"
+          fill="#FFDF2B"
+          {...ink(14)}
+        />
+        <path d="M750 760 L765 700 L805 695 L800 720 Z" fill="#7A5A12" {...ink(12)} />
+        <path d="M840 800 Q950 990 830 1140" fill="none" stroke="#FFF59D" strokeWidth={22} strokeLinecap="round" />
+        <circle cx={808} cy={1055} r={30} fill="#FFFFFF" {...ink(8)} />
+        <circle cx={875} cy={1030} r={30} fill="#FFFFFF" {...ink(8)} />
+        <circle cx={802} cy={1060} r={13} fill={INK} />
+        <circle cx={869} cy={1035} r={13} fill={INK} />
+        <path d="M815 1120 Q870 1145 895 1090" fill="none" {...ink(10)} />
+      </Pop>
+    </Stage>
+  );
+};
+
+/* ───────────────────────── Escena Eiffel ───────────────────────── */
+
+const EiffelScene: React.FC<SceneProps> = ({ from, cues }) => {
+  const { frame, t, enter, bump } = useClock(from);
+  const heat = enter(cues.verano);
+  const iron = enter(cues.hierro);
+  const badge = enter(cues.eiffel);
+  const grow = 1 + 0.06 * Math.min(1.1, iron) + 0.03 * bump(cues.eiffel);
+  const mercury = 180 + 300 * Math.min(1.08, heat);
+  const cloudX = (base: number, speed: number) =>
+    ((base + frame * speed) % 1500) - 200;
+
+  return (
+    <Stage id="bg-eiffel" top="#1EA7FF" bottom="#FFE3A3">
+      <Rays frame={frame} cx={200} cy={300} />
+
+      <Pop x={200} y={300} s={1 + 0.2 * bump(cues.verano) + 0.03 * Math.sin(frame / 6)}>
+        <polygon
+          points={starPoints(200, 300, 170, 120, 14)}
+          fill="#FF9F1C"
+          {...ink(10)}
+          transform={`rotate(${frame} 200 300)`}
+        />
+        <circle cx={200} cy={300} r={108} fill={GOLD} {...ink(10)} />
+        <path d="M145 275 L185 292 L145 308 M255 275 L215 292 L255 308" fill="none" {...ink(11)} />
+        <path d="M160 335 Q200 385 240 335 Z" fill="#7A1020" {...ink(9)} />
+      </Pop>
+
+      {[
+        [500, 200, 1.6],
+        [1200, 640, 1.1],
+      ].map(([base, y, speed], i) => {
+        const x = cloudX(base, speed);
+        return (
+          <path
+            key={i}
+            d={`M${x} ${y} q10 -60 75 -45 q35 -75 115 -30 q75 -20 75 45 q45 45 -30 55 L${x + 20} ${y + 25} q-60 -5 -20 -25 Z`}
+            fill="#FFFFFF"
+            {...ink(9)}
+          />
+        );
+      })}
+
+      <path d="M0 1270 Q270 1180 540 1250 Q800 1320 1080 1220 L1080 1920 L0 1920 Z" fill="#46C95B" {...ink(14)} />
+
+      <Impact cue={cues.eiffel} t={t} x={450} y={600} size={320} />
+      <g transform={`translate(450 1260) scale(1 ${grow}) translate(-450 -1260)`}>
+        <path
+          d="M150 1260 Q345 1030 405 640 L428 420 L472 420 L495 640 Q555 1030 750 1260 L610 1260 Q560 1090 450 1090 Q340 1090 290 1260 Z"
+          fill="#B66A45"
+          {...ink(15)}
+        />
+        <path
+          d="M318 1010 L545 870 M355 870 L582 1010 M383 820 L510 700 M390 700 L517 820 M408 610 L480 520 M420 520 L492 610"
+          fill="none"
+          {...ink(9)}
+        />
+        <rect x={270} y={1000} width={360} height={52} rx={10} fill="#D98B5F" {...ink(12)} />
+        <rect x={354} y={655} width={192} height={42} rx={9} fill="#D98B5F" {...ink(12)} />
+        <rect x={400} y={385} width={100} height={42} rx={9} fill="#D98B5F" {...ink(12)} />
+        <path d="M450 385 L450 300" fill="none" {...ink(14)} />
+        <path d={`M450 302 L525 ${318 + Math.sin(frame / 4) * 8} L450 345 Z`} fill="#FF3B4E" {...ink(9)} />
+      </g>
+
+      {/* Termómetro */}
+      <Pop x={880} y={1100} s={1 + 0.1 * bump(cues.verano)}>
+        <rect x={838} y={550} width={84} height={560} rx={42} fill="#FFFFFF" {...ink(13)} />
+        <circle cx={880} cy={1120} r={82} fill="#FF3B4E" {...ink(13)} />
+        <rect x={858} y={1090 - mercury} width={44} height={mercury} rx={22} fill="#FF3B4E" />
+        {[620, 700, 780, 860, 940].map((y) => (
+          <line key={y} x1={922} y1={y} x2={958} y2={y} {...ink(9)} />
+        ))}
+      </Pop>
+
+      <Pop x={820} y={450} s={badge * (1 + 0.15 * bump(cues.eiffel) + 0.15 * bump(cues.hierro))} r={-6}>
+        <rect x={650} y={385} width={350} height={130} rx={36} fill={GOLD} {...ink(13)} />
+        <Label x={825} y={452} size={78} width={290}>
+          +15 CM
+        </Label>
+      </Pop>
+
+      <Impact cue={cues.hierro} t={t} x={190} y={850} size={190} />
+      <Pop x={190} y={850} s={iron * (1 + 0.14 * bump(cues.hierro))} r={Math.sin(frame / 10) * 5}>
+        <circle cx={190} cy={850} r={135} fill="#DDE7F2" {...ink(13)} />
+        {[0, 1, 2, 3].map((i) => (
+          <circle
+            key={i}
+            cx={150 + (i % 2) * 80 + Math.sin(frame * 1.4 + i) * 7}
+            cy={790 + Math.floor(i / 2) * 70 + Math.cos(frame * 1.2 + i) * 7}
+            r={28}
+            fill="#8796AA"
+            {...ink(8)}
+          />
+        ))}
+        <Label x={190} y={930} size={48}>
+          HIERRO
+        </Label>
+      </Pop>
+
+      <Sparkles frame={frame} />
+    </Stage>
+  );
+};
+
+/* ─────────────────────── Escena tiburones ─────────────────────── */
+
+const Shark: React.FC<{ frame: number; squint: boolean }> = ({
+  frame,
+  squint,
+}) => {
+  const tail = Math.sin(frame / 5) * 12;
+  return (
+    <g>
+      <g transform={`rotate(${tail} 250 560)`}>
+        <path d="M265 560 L90 390 Q150 560 105 720 Z" fill="#5D7C99" {...ink(14)} />
+      </g>
+      <path d="M500 430 L610 250 Q640 360 700 440 Z" fill="#5D7C99" {...ink(14)} />
+      <path d="M220 560 Q450 320 780 430 Q980 500 990 580 Q900 760 620 750 Q390 730 220 560 Z" fill="#7FA6C4" {...ink(15)} />
+      <path d="M390 665 Q620 680 975 600 Q890 750 630 745 Q490 735 390 665 Z" fill="#F2F7FA" {...ink(10)} />
+      <path d="M690 610 Q820 650 940 585 Q900 715 790 710 Q720 695 690 610 Z" fill="#8C1730" {...ink(12)} />
+      <path d="M710 622 L735 665 L760 636 L790 678 L820 641 L850 670 L875 625 L900 645 L922 598" fill="#FFFFFF" {...ink(8)} />
+      {squint ? (
+        <path d="M745 465 L815 500 L745 535" fill="none" {...ink(17)} />
+      ) : (
+        <g>
+          <circle cx={790} cy={500} r={58} fill="#FFFFFF" {...ink(11)} />
+          <circle cx={805 + Math.sin(frame / 12) * 7} cy={505} r={24} fill={INK} />
+          <circle cx={815} cy={494} r={8} fill="#FFFFFF" />
+        </g>
+      )}
+      <path d="M725 420 L850 455" fill="none" {...ink(17)} />
+      <path d="M530 680 Q520 820 400 870 Q430 750 440 665 Z" fill="#5D7C99" {...ink(13)} />
+      <path d="M590 540 Q560 600 590 650 M640 545 Q610 605 640 655" fill="none" {...ink(9)} />
+    </g>
+  );
+};
+
+const TimelineNode: React.FC<{
+  x: number;
+  s: number;
+  color: string;
+  years: string;
+  name: string;
+  children: React.ReactNode;
+}> = ({ x, s, color, years, name, children }) => (
+  <Pop x={x} y={1050} s={s}>
+    <circle cx={x} cy={1050} r={118} fill={color} {...ink(14)} />
+    {children}
+    <Label x={x} y={912} size={44} fill={GOLD}>
+      {years}
+    </Label>
+    <Label x={x} y={1212} size={40} width={270}>
+      {name}
+    </Label>
+  </Pop>
 );
 
-const PVozIA: React.FC = () => (
-	<>
-		<Bloque x={110} y={510} w={860} h={500} at={useAt('vozia')} desde="escala">
-			<div style={{...vidrio, ...centrado, height: '100%', gap: 40, borderColor: ORO}}>
-				<div style={{...degradadoOro, fontSize: 100, fontWeight: 900}}>Voz con IA</div>
-				<Onda alto={220} barras={32} />
-			</div>
-		</Bloque>
-		<Bloque x={230} y={1060} w={620} h={100} at={useAt('vozia.esta')} fase={2}>
-			<Pulso><Pill texto="COMO ESTA" lleno size={48} /></Pulso>
-		</Bloque>
-	</>
-);
+const SharksScene: React.FC<SceneProps> = ({ from, cues }) => {
+  const { frame, t, enter, bump, during } = useClock(from);
+  const first = enter(cues.tiburones);
+  const second = enter(cues.arboles);
+  const third = enter(cues.dinosaurios);
 
-const PAnim: React.FC = () => (
-	<>
-		<Bloque x={130} y={440} w={820} h={200} at={useAt('anim')} desde="izq">
-			<Pill texto="ANIMACIONES" size={70} />
-		</Bloque>
-		<Bloque x={130} y={680} w={820} h={200} at={useAt('anim.subs')} desde="der" fase={2}>
-			<Pill texto="SUBTÍTULOS DINÁMICOS" size={52} />
-		</Bloque>
-		<Bloque x={130} y={920} w={820} h={230} at={useAt('anim.brutales')} desde="escala" fase={4}>
-			<Pulso><Pill texto="VIDEOS BRUTALES" lleno size={68} /></Pulso>
-		</Bloque>
-	</>
-);
+  return (
+    <Stage id="bg-sea" top="#12C6D8" bottom="#062A6B">
+      <g opacity={0.14}>
+        {[100, 400, 730].map((x, i) => (
+          <polygon
+            key={x}
+            points={`${x},0 ${x + 130},0 ${x + 330 + Math.sin(frame / 25 + i) * 90},1400 ${x + 60 + Math.sin(frame / 25 + i) * 90},1400`}
+            fill="#FFFFFF"
+          />
+        ))}
+      </g>
 
-const PHistorias: React.FC = () => (
-	<>
-		<Bloque x={110} y={450} w={420} h={500} at={useAt('historias')} desde="izq">
-			<Tarjeta icono="historia" texto="Historias" size={48} />
-		</Bloque>
-		<Bloque x={550} y={520} w={420} h={500} at={useAt('historias.datos')} desde="der" fase={2}>
-			<Tarjeta icono="dato" texto="Datos curiosos" size={46} />
-		</Bloque>
-		<Bloque x={180} y={1070} w={720} h={100} at={useAt('historias.gana')} fase={4}>
-			<Pulso><Pill texto="LO QUE QUIERAS" lleno size={48} /></Pulso>
-		</Bloque>
-	</>
-);
+      {Array.from({ length: 16 }, (_, i) => {
+        const y = 1800 - ((frame * (3 + (i % 4)) + i * 173) % 1800);
+        const x = ((i * 229) % 1040) + 20 + Math.sin(frame / 10 + i) * 16;
+        return (
+          <circle key={i} cx={x} cy={y} r={10 + (i % 3) * 8} fill="#BFF4FF" fillOpacity={0.35} {...ink(5)} />
+        );
+      })}
 
-const PProducto: React.FC = () => (
-	<>
-		<Bloque x={200} y={450} w={680} h={560} at={useAt('producto')} desde="escala">
-			<Tarjeta icono="producto" texto="Tu producto" size={76} />
-		</Bloque>
-		<Bloque x={230} y={1060} w={620} h={100} at={useAt('producto.vendes')} fase={2}>
-			<Pulso><Pill texto="PROMOCIÓNALO" lleno size={46} /></Pulso>
-		</Bloque>
-	</>
-);
+      <path d="M0 1670 Q260 1590 540 1660 Q820 1730 1080 1620 L1080 1920 L0 1920 Z" fill="#E9B95B" {...ink(14)} />
+      {[70, 180, 920, 1010].map((x, i) => {
+        const sway = Math.sin(frame / 13 + i) * 45;
+        return (
+          <g key={x} fill="none" strokeLinecap="round">
+            <path d={`M${x} 1700 Q${x - sway} 1560 ${x + sway} 1420`} stroke={INK} strokeWidth={48} />
+            <path d={`M${x} 1700 Q${x - sway} 1560 ${x + sway} 1420`} stroke="#2FBF71" strokeWidth={28} />
+          </g>
+        );
+      })}
 
-const puntoCurva = (t: number) => {
-	const P = [[60, 600], [380, 590], [560, 440], [740, 90]];
-	const u = 1 - t;
-	const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-	return {
-		x: P.reduce((s, p, i) => s + p[0] * k[i], 0),
-		y: P.reduce((s, p, i) => s + p[1] * k[i], 0),
-	};
+      <Label x={540} y={190} size={68} fill={GOLD} stroke={16} width={800}>
+        ¿QUIÉN LLEGÓ PRIMERO?
+      </Label>
+
+      <Impact cue={cues.tiburones} t={t} x={600} y={540} size={380} />
+      <g transform={`translate(${Math.sin(frame / 18) * 35} ${Math.sin(frame / 10) * 18})`}>
+        <Pop x={540} y={560} s={1 + 0.13 * bump(cues.tiburones) + 0.06 * bump(cues.dinosaurios)}>
+          <Shark frame={frame} squint={during(cues.tiburones, 0.8) || during(cues.dinosaurios, 0.8)} />
+        </Pop>
+      </g>
+
+      <line x1={180} y1={1050} x2={900} y2={1050} stroke={INK} strokeWidth={34} strokeLinecap="round" />
+      <line x1={180} y1={1050} x2={900} y2={1050} stroke="#FFFFFF" strokeWidth={14} strokeLinecap="round" />
+
+      <TimelineNode x={180} s={first * (1 + 0.15 * bump(cues.tiburones))} color="#39B8FF" years="~450 M" name="1. TIBURONES">
+        <path d="M95 1075 Q170 990 275 1060 Q200 1110 95 1075 Z M165 1030 L200 970 L220 1035 Z M110 1072 L80 1025 L85 1115 Z" fill="#7FA6C4" {...ink(9)} />
+        <circle cx={235} cy={1052} r={9} fill={INK} />
+      </TimelineNode>
+
+      <Impact cue={cues.arboles} t={t} x={540} y={1050} size={170} />
+      <TimelineNode x={540} s={second * (1 + 0.18 * bump(cues.arboles))} color="#FFF0B8" years="~385 M" name="2. ÁRBOLES">
+        <rect x={522} y={1060} width={36} height={85} fill="#8A5A2B" {...ink(9)} />
+        <path d="M470 1080 Q430 1020 495 1010 Q490 945 545 960 Q610 945 590 1010 Q650 1030 605 1080 Q540 1110 470 1080 Z" fill="#2FBF4F" {...ink(10)} />
+      </TimelineNode>
+
+      <Impact cue={cues.dinosaurios} t={t} x={900} y={1050} size={170} />
+      <TimelineNode x={900} s={third * (1 + 0.18 * bump(cues.dinosaurios))} color="#FF9A76" years="~230 M" name="3. DINOS">
+        <path d="M815 1090 Q865 1075 880 1035 L905 985 Q955 965 975 1000 L965 1030 L930 1032 L945 1070 L935 1130 L915 1130 L910 1095 L885 1095 L875 1130 L855 1130 L858 1085 Z" fill="#54C64A" {...ink(9)} />
+        <circle cx={942} cy={1000} r={8} fill={INK} />
+      </TimelineNode>
+
+      <Sparkles frame={frame} />
+    </Stage>
+  );
 };
 
-const PVentas: React.FC = () => {
-	const frame = useCurrentFrame();
-	const ini = useAt('ventas');
-	const arriba = useAt('ventas.arriba');
-	// se traza desde el inicio del plano y llega a la punta justo tras "para arriba"
-	const p = avance(frame, ini + 3, Math.max(20, arriba - ini + 12));
-	const puntos = (desde: number, hasta = p) =>
-		Array.from({length: 40}, (_, i) => {
-			const q = puntoCurva(desde + ((hasta - desde) * i) / 39);
-			return `${q.x},${q.y}`;
-		}).join(' ');
-	const fin = puntoCurva(p);
-	const antes = puntoCurva(Math.max(0, p - 0.02));
-	const angulo = p > 0.02 ? (Math.atan2(fin.y - antes.y, fin.x - antes.x) * 180) / Math.PI : -10;
+/* ───────────────────────── Escena cierre ───────────────────────── */
 
-	return (
-		<>
-			<Bloque x={120} y={440} w={840} h={610} at={ini} desde="abajo">
-				<div style={{...vidrio, height: '100%', overflow: 'hidden'}}>
-					<svg width="100%" height="100%" viewBox="0 0 800 660" fill="none">
-						{[120, 240, 360, 480, 600].map((y) => (
-							<path key={y} d={`M50 ${y}H750`} stroke="rgba(255,255,255,0.08)" strokeWidth={2} />
-						))}
-						<polyline points={puntos(0)} stroke={ORO} strokeWidth={38} opacity={0.14} strokeLinecap="round" />
-						<polyline points={puntos(0)} stroke={ORO} strokeWidth={13} strokeLinecap="round" />
-						{[0, 0.33, 0.66].map((d) => {
-							const q = puntoCurva(((frame / 36 + d) % 1) * p);
-							return <circle key={d} cx={q.x} cy={q.y} r={9} fill="#fff" opacity={0.85} />;
-						})}
-						<path d="M-18 -32L40 0L-18 32Z" fill={ORO_SUAVE}
-							transform={`translate(${fin.x} ${fin.y}) rotate(${angulo}) scale(${1 + Math.sin(frame / 6) * 0.08})`} />
-					</svg>
-				</div>
-			</Bloque>
-			<Bloque x={130} y={1080} w={820} h={104} at={arriba} desde="izq" fase={2}>
-				<Pulso><Pill texto="VENTAS PARA ARRIBA" lleno size={50} /></Pulso>
-			</Bloque>
-		</>
-	);
+const ClosingScene: React.FC<SceneProps> = ({ from, cues }) => {
+  const { local, frame, t, enter, bump, during } = useClock(from);
+  const { fps } = useVideoConfig();
+  const intro = spring({ frame: local, fps, config: { damping: 11, stiffness: 160 } });
+  const comment = enter(cues.comenta);
+  const follow = enter(cues.sigueme);
+  const mood: Mood =
+    during(cues.comenta, 0.7) || during(cues.sigueme, 0.9) ? "squint" : "happy";
+
+  return (
+    <Stage id="bg-end" top="#FF7A1A" bottom="#8B1EC9">
+      <Rays frame={frame} cx={540} cy={520} />
+      <Sparkles frame={frame} color={GOLD} />
+
+      <Pop x={540} y={700} s={0.9 * intro * (1 + 0.1 * bump(cues.comenta) + 0.1 * bump(cues.sigueme))}>
+        <Character x={540} y={390} frame={frame} mood={mood} shirt="#2D7CFF" />
+      </Pop>
+
+      {[1, 2, 3].map((n, i) => {
+        const x = i === 0 ? 150 : i === 1 ? 930 : 895;
+        const y = i === 0 ? 420 : i === 1 ? 360 : 650;
+        const dy = Math.sin(frame / 8 + i * 2) * 20;
+        return (
+          <Pop key={n} x={x} y={y + dy} s={intro * (1 + 0.2 * bump(cues.comenta))} r={Math.sin(frame / 11 + i) * 9}>
+            <circle cx={x} cy={y + dy} r={78} fill={["#21C7A8", "#FF3B7F", "#39B8FF"][i]} {...ink(12)} />
+            <Label x={x} y={y + dy} size={84}>
+              {String(n)}
+            </Label>
+          </Pop>
+        );
+      })}
+
+      <Pop x={540} y={900} s={intro} r={Math.sin(frame / 15) * 1.5}>
+        <rect x={90} y={800} width={900} height={210} rx={44} fill="#FFFFFF" {...ink(14)} />
+        <Label x={540} y={862} size={70} width={700} fill="#2A1260" stroke={0}>
+          ¿CUÁL TE
+        </Label>
+        <Label x={540} y={950} size={74} fill={GOLD} stroke={16} width={800}>
+          SORPRENDIÓ MÁS?
+        </Label>
+      </Pop>
+
+      <Impact cue={cues.comenta} t={t} x={540} y={1090} size={330} />
+      <Pop x={540} y={1090} s={comment * (1 + 0.1 * bump(cues.comenta))}>
+        <rect x={130} y={1035} width={820} height={120} rx={60} fill={GOLD} {...ink(13)} />
+        <Label x={540} y={1096} size={60} width={700}>
+          COMENTA EL NÚMERO
+        </Label>
+      </Pop>
+
+      <Impact cue={cues.sigueme} t={t} x={540} y={1235} size={330} />
+      <Pop x={540} y={1235} s={follow * (1 + 0.12 * bump(cues.sigueme) + 0.02 * Math.sin(frame / 4))}>
+        <rect x={100} y={1180} width={880} height={120} rx={60} fill="#FF2D55" {...ink(13)} />
+        <Label x={540} y={1241} size={56} width={760}>
+          SÍGUEME PARA MÁS DATOS
+        </Label>
+      </Pop>
+    </Stage>
+  );
 };
 
-const PVirales: React.FC = () => {
-	const f = useCurrentFrame();
-	const ini = useAt('virales');
-	return (
-		<>
-			{Array.from({length: 6}, (_, i) => (
-				<Bloque key={i} x={130 + (i % 3) * 280} y={430 + Math.floor(i / 3) * 320} w={260} h={295}
-					at={ini + i * 2} desde={i < 3 ? 'arriba' : 'abajo'} fase={i}>
-					<div style={{...vidrio, ...centrado, height: '100%', gap: 24,
-						borderColor: Math.floor(f / 6) % 6 === i ? ORO : 'rgba(245,185,90,0.22)'}}>
-						<Icono nombre="play" size={88} />
-						<div style={{width: '70%', height: 12, borderRadius: 6, background: 'rgba(245,185,90,0.25)'}}>
-							<div style={{width: `${((f * 3 + i * 17) % 100)}%`, height: '100%', borderRadius: 6, background: ORO}} />
-						</div>
-					</div>
-				</Bloque>
-			))}
-			<Bloque x={270} y={1076} w={540} h={108} at={useAt('virales.rompiendo')} desde="escala">
-				<Pulso><Pill texto="VIRALES" lleno size={60} /></Pulso>
-			</Bloque>
-		</>
-	);
+/* ───────────────────────── Subtítulos ───────────────────────── */
+
+const Subtitles: React.FC<{ pages: Page[] }> = ({ pages }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const currentTime = frame / fps;
+
+  // Si dos páginas comparten un borde, gana la que empieza más tarde.
+  let page: Page | undefined;
+  for (const p of pages) {
+    if (currentTime >= p.start && currentTime <= p.end) {
+      if (!page || p.start >= page.start) page = p;
+    }
+  }
+  if (!page) return null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 80,
+        right: 80,
+        top: 1350,
+        height: 250,
+        display: "flex",
+        flexWrap: "wrap",
+        alignContent: "center",
+        justifyContent: "center",
+        columnGap: 26,
+        rowGap: 8,
+      }}
+    >
+      {page.words.map((word, i) => {
+        const active = currentTime >= word.start && currentTime <= word.end;
+        const progress = active
+          ? spring({
+              frame: Math.max(0, frame - Math.ceil(word.start * fps)),
+              fps,
+              config: { damping: 12, stiffness: 240, mass: 0.5 },
+              durationInFrames: 6,
+            })
+          : 0;
+        const boost = word.highlight ? 0.18 : 0.11;
+        return (
+          <span
+            key={`${word.start}-${i}`}
+            style={{
+              display: "inline-block",
+              fontFamily: FONT,
+              fontWeight: 900,
+              fontSize: 76,
+              lineHeight: 1.15,
+              textTransform: "uppercase",
+              color: active ? GOLD : "#FFFFFF",
+              WebkitTextStroke: `16px ${INK}`,
+              paintOrder: "stroke fill",
+              textShadow: "0 9px 0 rgba(11,11,15,0.55)",
+              transform: `scale(${1 + boost * progress})`,
+            }}
+          >
+            {word.text.trim()}
+          </span>
+        );
+      })}
+    </div>
+  );
 };
 
-const Lado: React.FC<{icono: NombreIcono; color: string; kicker: string; texto: string}> = ({icono, color, kicker, texto}) => (
-	<div style={{...vidrio, ...centrado, height: '100%', gap: 30, borderColor: color}}>
-		<Icono nombre={icono} color={color} size={180} />
-		<div style={{fontSize: 56, fontWeight: 700, color: GRIS}}>{kicker}</div>
-		<div style={{fontSize: 80, fontWeight: 900, color, lineHeight: 1.15}}>{texto}</div>
-	</div>
-);
+/* ───────────────────────── Composición ───────────────────────── */
 
-const PCaro: React.FC = () => (
-	<>
-		<Bloque x={150} y={440} w={780} h={600} at={useAt('caro')} desde="izq">
-			<Lado icono="equis" color={ROJO} kicker="Afuera" texto="cobran caro" />
-		</Bloque>
-		<Bloque x={230} y={1075} w={620} h={96} at={useAt('caro.ensenar')} fase={2}>
-			<Pill texto="POR ENSEÑARTE ESTO" size={38} />
-		</Bloque>
-	</>
-);
-
-const PAqui: React.FC = () => (
-	<Bloque x={150} y={450} w={780} h={700} at={useAt('aqui')} desde="der">
-		<Pulso><Lado icono="check" color={VERDE} kicker="Aquí" texto="sin gastar nada" /></Pulso>
-	</Bloque>
-);
-
-const POla: React.FC = () => {
-	const f = useCurrentFrame();
-	const ola = (dy: number, fase: number) =>
-		'M' + Array.from({length: 41}, (_, i) => `${i * 22},${dy + Math.sin(i / 4 + f / 7 + fase) * 45}`).join(' L');
-	return (
-		<>
-			<Bloque x={130} y={440} w={820} h={330} at={useAt('ola')} desde="escala">
-				<Serif size={130}>Aprovecha</Serif>
-			</Bloque>
-			<Caja x={100} y={780} w={880} h={260}>
-				<svg width={880} height={260} fill="none" strokeLinecap="round">
-					<path d={ola(90, 0)} stroke={ORO} strokeWidth={12} />
-					<path d={ola(140, 1.4)} stroke={ORO_2} strokeWidth={9} opacity={0.55} />
-					<path d={ola(190, 2.8)} stroke={ORO_SUAVE} strokeWidth={6} opacity={0.3} />
-				</svg>
-			</Caja>
-			<Bloque x={160} y={1070} w={760} h={100} at={useAt('ola.ola')} fase={2}>
-				<Pill texto="ANTES DE QUE PASE LA OLA" size={36} />
-			</Bloque>
-		</>
-	);
+const SCENES: Record<SceneId, React.FC<SceneProps>> = {
+  adn: AdnScene,
+  eiffel: EiffelScene,
+  tiburones: SharksScene,
+  cierre: ClosingScene,
 };
 
-const PSigueme: React.FC = () => (
-	<>
-		<Bloque x={180} y={470} w={720} h={180} at={useAt('sigueme')} desde="escala">
-			<Pulso><Pill texto="SÍGUEME" lleno size={90} /></Pulso>
-		</Bloque>
-		<Bloque x={180} y={710} w={720} h={160} at={useAt('sigueme.comenta')} desde="der" fase={2}>
-			<Pill texto="COMENTA" size={72} />
-		</Bloque>
-		<Bloque x={180} y={920} w={720} h={230} at={useAt('sigueme.guia')} fase={4}>
-			<div style={{...vidrio, ...centrado, height: '100%', borderColor: ORO}}>
-				<div style={{...degradadoOro, fontWeight: 900, fontSize: 150}}>GUÍA</div>
-			</div>
-		</Bloque>
-	</>
-);
-
-const PPaso: React.FC = () => {
-	const ini = useAt('paso');
-	const completo = useAt('paso.completo');
-	return (
-		<>
-			{[1, 2, 3].map((n) => (
-				<Bloque key={n} x={170} y={430 + (n - 1) * 190} w={740} h={160} at={ini + (n - 1) * 5}
-					desde={n % 2 ? 'izq' : 'der'} fase={n}>
-					<div style={{...vidrio, display: 'flex', alignItems: 'center', gap: 40, height: '100%', padding: '0 50px',
-						fontSize: 58, fontWeight: 900}}>
-						<span style={{color: ORO, fontFamily: SERIF, fontStyle: 'italic', fontSize: 80}}>{n}</span>
-						<span style={{flex: 1}}>Paso {n}</span>
-						<Icono nombre="check" color={VERDE} size={70} />
-					</div>
-				</Bloque>
-			))}
-			<Bloque x={170} y={1050} w={740} h={110} at={completo} desde="escala">
-				<Pulso><Pill texto="PASO A PASO COMPLETO" lleno size={44} /></Pulso>
-			</Bloque>
-		</>
-	);
-};
-
-const PFinal: React.FC = () => {
-	const ini = useAt('final');
-	return (
-		<>
-			<Bloque x={180} y={450} w={720} h={150} at={ini} desde="izq">
-				<Pulso><Pill texto="SÍGUEME" lleno size={72} /></Pulso>
-			</Bloque>
-			<Bloque x={180} y={640} w={720} h={150} at={ini + 3} desde="der" fase={2}>
-				<Pill texto="COMENTA GUÍA" size={58} />
-			</Bloque>
-			<Bloque x={180} y={850} w={720} h={310} at={useAt('final.gastar')} fase={4}>
-				<Tarjeta icono="check" color={VERDE} texto="Sin gastar nada" size={48} />
-			</Bloque>
-		</>
-	);
-};
-
-const PLANOS: Record<string, React.FC> = {
-	gratis: PGratis, video: PVideo, cien: PCien, sinsub: PSinSub,
-	puedes: PPuedes, hoy: PHoy, ia: PIA,
-	cara: PCara, voz: PVoz, vozia: PVozIA,
-	anim: PAnim, historias: PHistorias, producto: PProducto,
-	ventas: PVentas, virales: PVirales,
-	caro: PCaro, aqui: PAqui,
-	ola: POla, sigueme: PSigueme, paso: PPaso, final: PFinal,
-};
-
-/* ───────────────────────── CÁMARA Y TRANSICIONES ───────────────────────── */
-const ENTRADA = 7;
-const SALIDA = 5;
-
-const Camara: React.FC<{
-	n: number; ini: number; fin: number; tr: Transicion; siguiente?: Transicion; children: React.ReactNode;
-}> = ({n, ini, fin, tr, siguiente, children}) => {
-	const frame = useCurrentFrame();
-
-	// Posición de la transición en un frame dado
-	const pose = (f: number) => {
-		const e = n === 0 ? 1 : avance(f, ini, ENTRADA, rapido);
-		const s = siguiente ? avance(f, fin, SALIDA, Easing.in(Easing.cubic)) : 0;
-		let x = 0;
-		let y = 0;
-		let z = 1;
-		if (tr === 'der') x += (1 - e) * 420;
-		if (tr === 'izq') x -= (1 - e) * 420;
-		if (tr === 'abajo') y += (1 - e) * 380;
-		if (tr === 'zoom') z *= 0.78 + 0.22 * e;
-		if (tr === 'alejar') z *= 1.24 - 0.24 * e;
-		if (siguiente === 'der') x -= s * 420;
-		if (siguiente === 'izq') x += s * 420;
-		if (siguiente === 'abajo') y -= s * 380;
-		if (siguiente === 'zoom') z *= 1 + s * 0.22;
-		if (siguiente === 'alejar') z *= 1 - s * 0.2;
-		// el plano saliente se desvanece en 3 frames para que no se encimen los textos
-		const fuera = siguiente ? Math.min(1, Math.max(0, (f - fin) / 3)) : 0;
-		return {x, y, z, opacidad: Math.min(1, e * 1.6) * (1 - fuera)};
-	};
-	const a = pose(frame);
-	const b = pose(frame - 1);
-	// Motion blur direccional según la velocidad
-	const bx = Math.min(30, Math.abs(a.x - b.x) * 0.25);
-	const by = Math.min(30, Math.abs(a.y - b.y) * 0.25);
-	const bz = Math.min(7, Math.abs(a.z - b.z) * 120);
-	const borroso = bx + by + bz > 0.8;
-
-	// Micro-paneo y zoom constantes, alternando el sentido en cada plano
-	const u = interpolate(frame, [ini, fin + SALIDA], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
-	const lado = n % 2 ? -1 : 1;
-	const zoom = n % 2 ? 1.07 - 0.065 * u : 1 + 0.07 * u;
-	const panX = lado * (u - 0.5) * 30;
-	const panY = (0.5 - u) * 16;
-
-	return (
-		<>
-			{borroso && (
-				<svg width={0} height={0} style={{position: 'absolute'}}>
-					<filter id={`mb-${n}`} x="-20%" y="-20%" width="140%" height="140%">
-						<feGaussianBlur stdDeviation={`${bx + bz} ${by + bz}`} />
-					</filter>
-				</svg>
-			)}
-			<AbsoluteFill
-				style={{
-					opacity: a.opacidad,
-					transformOrigin: '540px 800px',
-					transform: `translate(${a.x + panX}px, ${a.y + panY}px) scale(${a.z * zoom})`,
-					filter: borroso ? `url(#mb-${n})` : undefined,
-				}}
-			>
-				{children}
-			</AbsoluteFill>
-		</>
-	);
-};
-
-const Encabezado: React.FC<{cap: number; at: number}> = ({cap, at}) =>
-	CAPITULOS[cap] ? (
-		<Caja x={110} y={200} w={860} h={170}>
-			<Entra at={at} desde="arriba" dist={80} style={{height: '100%'}}>
-				<div style={{...centrado, height: '100%', gap: 8}}>
-					<div style={{fontFamily: SERIF, fontStyle: 'italic', fontSize: 70, fontWeight: 700, color: ORO}}>
-						{`0${cap}`}
-					</div>
-					<div style={{fontSize: 34, fontWeight: 800, letterSpacing: 6, color: GRIS}}>{CAPITULOS[cap]}</div>
-				</div>
-			</Entra>
-		</Caja>
-	) : null;
-
-/* ───────────────────────── SUBTÍTULOS ───────────────────────── */
-const Subtitulos: React.FC<{paginas: Pagina[]}> = ({paginas}) => {
-	const frame = useCurrentFrame();
-	const enFrame = (s: number) => Math.round(s * FPS);
-	let n = -1;
-	paginas.forEach((pg, i) => {
-		if (enFrame(pg.words[0].ini) <= frame) n = i;
-	});
-	if (n < 0) return null;
-	const words = paginas[n].words;
-	if (frame >= enFrame(paginas[n].fin)) return null;
-
-	let activa = -1;
-	words.forEach((w, i) => {
-		if (enFrame(w.ini) <= frame) activa = i;
-	});
-	const entrada = avance(frame, enFrame(words[0].ini) - 1, 6);
-
-	return (
-		// Zona segura: lejos del borde inferior (título/canal) y de los botones laterales
-		<div style={{position: 'absolute', left: 140, width: 800, top: 1270, height: 220, ...centrado}}>
-			<div
-				style={{
-					display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 20, rowGap: 6,
-					padding: '20px 30px', borderRadius: 34, background: 'rgba(7,6,5,0.62)',
-					opacity: 0.4 + entrada * 0.6, transform: `translateY(${(1 - entrada) * 16}px)`,
-				}}
-			>
-				{words.map((w, i) => {
-					const esActiva = i === activa;
-					const p = esActiva ? avance(frame, enFrame(w.ini) - 1, 5) : 0;
-					return (
-						<span
-							key={`${n}-${i}`}
-							style={{
-								display: 'inline-block', fontSize: 58, fontWeight: 900, lineHeight: 1.25,
-								color: esActiva ? ORO_SUAVE : i < activa ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.45)',
-								transform: `scale(${1 + p * 0.08})`,
-								textShadow: esActiva
-									? `0 0 28px rgba(245,185,90,0.75), 0 4px 12px #000`
-									: '0 4px 12px #000',
-							}}
-						>
-							{w.texto}
-						</span>
-					);
-				})}
-			</div>
-		</div>
-	);
-};
-
-/* ───────────────────────── EFECTOS DE SONIDO (opcionales) ───────────────────────── */
-// Solo suenan si el archivo existe en public/sfx/
-const Efecto: React.FC<{archivo: string; seg: number; volumen: number}> = ({archivo, seg, volumen}) =>
-	getStaticFiles().some((f) => f.name === archivo) ? (
-		<Sequence from={Math.round(seg * FPS)} durationInFrames={45}>
-			<Audio src={staticFile(archivo)} volume={volumen} />
-		</Sequence>
-	) : null;
-
-/* ───────────────────────── COMPOSICIÓN ───────────────────────── */
-const azar = (i: number) => {
-	const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
-	return v - Math.floor(v);
-};
-
-const Fondo: React.FC<{golpe: number}> = ({golpe}) => {
-	const f = useCurrentFrame();
-	return (
-		<AbsoluteFill style={{background: 'linear-gradient(180deg, #0D0B09, #070605)'}}>
-			<AbsoluteFill style={{opacity: 0.85 + 0.1 * Math.sin(f / 18) + golpe * 0.3,
-				transform: `translate(${Math.sin(f / 47) * 60}px, ${Math.cos(f / 61) * 50}px)`,
-				background: 'radial-gradient(ellipse 700px 760px at 540px 820px, rgba(245,185,90,0.25), rgba(229,169,76,0.07) 55%, transparent 100%)'}} />
-			{/* polvo dorado en suspensión */}
-			{Array.from({length: 30}, (_, i) => {
-				const r = 2 + azar(i + 60) * 4;
-				return (
-					<div key={i} style={{position: 'absolute', width: r * 2, height: r * 2, borderRadius: r, background: ORO,
-						left: azar(i) * ANCHO + Math.sin(f / 30 + i) * 24,
-						top: ALTO - ((azar(i + 30) * ALTO + f * (1.2 + azar(i + 90) * 2.6)) % ALTO),
-						opacity: 0.12 + azar(i + 120) * 0.25}} />
-				);
-			})}
-			<AbsoluteFill style={{background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,0.65) 100%)'}} />
-		</AbsoluteFill>
-	);
-};
-
-const ReelVideo: React.FC<Props> = ({datos}) => {
-	const frame = useCurrentFrame();
-	if (!datos) return null;
-	const cortes = datos.cortes.map((c) => ({...c, ini: Math.round(c.seg * FPS)}));
-
-	let actual = 0;
-	cortes.forEach((c, i) => {
-		if (c.ini <= frame) actual = i;
-	});
-	const cap = cortes[actual].cap;
-	const inicioCap = cortes.find((c) => c.cap === cap)!.ini;
-	const golpe = 1 - avance(frame, cortes[actual].ini, 12);
-
-	return (
-		<Anclas.Provider value={datos.anclas}>
-			<AbsoluteFill style={{fontFamily: SANS, color: '#fff', overflow: 'hidden'}}>
-				<Fondo golpe={golpe} />
-				<Audio src={staticFile('voz.wav')} />
-				{cortes.map((c, n) => {
-					const sig = cortes[n + 1];
-					const fin = sig ? sig.ini : Math.ceil(datos.duracionSeg * FPS);
-					if (frame < c.ini || (sig && frame >= fin + SALIDA)) return null;
-					const Plano = PLANOS[c.id];
-					return (
-						<Camara key={c.id} n={n} ini={c.ini} fin={fin} tr={c.tr} siguiente={sig?.tr}>
-							<Plano />
-						</Camara>
-					);
-				})}
-				<Encabezado key={cap} cap={cap} at={inicioCap} />
-				<Subtitulos paginas={datos.paginas} />
-				{cortes.slice(1).map((c) => (
-					<Efecto key={`corte-${c.id}`} archivo="sfx/whoosh.mp3" seg={c.seg} volumen={0.18} />
-				))}
-				{Object.entries(datos.anclas)
-					.filter(([clave]) => clave.includes('.'))
-					.map(([clave, seg]) => (
-						<Efecto key={clave} archivo="sfx/pop.mp3" seg={seg} volumen={0.18} />
-					))}
-				{datos.anclas.sigueme !== undefined && (
-					<Efecto archivo="sfx/success.mp3" seg={datos.anclas.sigueme} volumen={0.35} />
-				)}
-			</AbsoluteFill>
-		</Anclas.Provider>
-	);
+const Reel: React.FC<ReelProps> = ({ captions }) => {
+  const { fps } = useVideoConfig();
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#2A1260" }}>
+      <Audio src={staticFile("voz.wav")} />
+      {captions.scenes.map((scene, i) => {
+        const Scene = SCENES[scene.id];
+        if (!Scene) return null;
+        const from = Math.round(scene.start * fps);
+        const durationInFrames = Math.max(
+          1,
+          Math.round((scene.end - scene.start) * fps),
+        );
+        return (
+          <Sequence key={`${scene.id}-${i}`} from={from} durationInFrames={durationInFrames}>
+            <Scene from={from} cues={captions.cues} />
+          </Sequence>
+        );
+      })}
+      <Subtitles pages={captions.pages} />
+    </AbsoluteFill>
+  );
 };
 
 const Root: React.FC = () => (
-	<Composition
-		id="ReelVideo"
-		component={ReelVideo}
-		width={ANCHO}
-		height={ALTO}
-		fps={FPS}
-		durationInFrames={FPS * 30} // lo reemplaza calculateMetadata
-		defaultProps={{datos: null} as Props}
-		calculateMetadata={calcular}
-	/>
+  <Composition
+    id="ReelVideo"
+    component={Reel}
+    width={1080}
+    height={1920}
+    fps={30}
+    durationInFrames={Math.round(FALLBACK.duration * 30)}
+    defaultProps={{ captions: FALLBACK }}
+    calculateMetadata={calculateMetadata}
+  />
 );
 
 registerRoot(Root);
